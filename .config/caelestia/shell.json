@@ -98,7 +98,12 @@
             "bssh",
             "xfce4-about",
             "com.rtosta.zapzap.nogpu"
-        ]
+        ],
+        "menu": {
+            "enabled": true,
+            "defaultView": true,
+            "prefix": ":"
+        }
     },
     "services": {
         "clockFormat": "TwentyFourHour",
