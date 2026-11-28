@@ -1,7 +1,5 @@
 # Shell setup
 
-Two shell trees live here; both are quickshell configs named by their directory.
-
 ## Daily driver — the PR checkout
 
 `caelestia` is a symlink to `~/Projects/caelestia-shell`, the `feat/launcher-menu`
@@ -12,15 +10,10 @@ Because that tree ships its own Caelestia QML modules, `hyprland/env.lua` points
 
 - `caelestia-shell-update` — pull the branch, rebuild, restart the daily shell.
   Needs `cmake` and `ninja` (installed explicitly with pacman).
-- `caelestia-shell-pr` — switch back to the PR shell after using the backup.
+- `caelestia-shell-pr` — start the PR shell with its build paths set.
 
-## Backup — the local/package tree
-
-`caelestia-local/` is the old daily tree: symlinks into
-`/etc/xdg/quickshell/caelestia` plus the personal launcher and overlay
-overrides. It uses the installed caelestia-shell modules.
-
-- `caelestia-shell-local` — stop the PR shell and start this one. It unsets the
-  PR import paths so the installed modules are used.
-- `sync-upstream.sh` (inside that directory) re-links new upstream files after
-  a caelestia-shell package update.
+The PR checkout replaces the old custom launcher tree until the launcher changes
+are merged and shipped in a regular Caelestia release. The empty
+`~/.config/caelestia/menu/menu.jsonc` lets the checkout supply the menu and actions.
+**Update → Caelestia** runs the standard `caelestia update`; use
+`caelestia-shell-update` to update and rebuild the PR checkout itself.
