@@ -67,25 +67,35 @@
             ]
         },
         "idle": {
-            "lockBeforeSleep": true,
             "inhibitWhenAudio": true,
+            "lockBeforeSleep": true,
             "timeouts": [
                 {
-                    "timeout": 180,
-                    "idleAction": "lock"
+                    "enabled": true,
+                    "idleAction": "lock",
+                    "inhibitWhenAudio": false,
+                    "inhibitWhenCharging": false,
+                    "respectInhibitors": true,
+                    "timeout": 180
                 },
                 {
-                    "timeout": 300,
+                    "enabled": true,
                     "idleAction": [
                         "systemctl",
                         "suspend"
-                    ]
+                    ],
+                    "inhibitWhenAudio": false,
+                    "inhibitWhenCharging": false,
+                    "respectInhibitors": true,
+                    "timeout": 300
                 }
             ]
         }
     },
     "launcher": {
-        "favouriteApps": [],
+        "actionPrefix": ">",
+        "favouriteApps": [
+        ],
         "hiddenApps": [
             "qv4l2",
             "thunar-settings",
@@ -100,9 +110,13 @@
             "com.rtosta.zapzap.nogpu"
         ],
         "menu": {
-            "enabled": true,
             "defaultView": true,
+            "enabled": true,
             "prefix": ":"
+        },
+        "showOnHover": false,
+        "useFuzzy": {
+            "apps": false
         }
     },
     "services": {
