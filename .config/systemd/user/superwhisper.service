@@ -1,6 +1,8 @@
 [Unit]
 Description=Superwhisper dictation
-After=graphical-session.target pipewire.service
+# The session owns audio activation. Wait only for audio jobs it schedules.
+After=graphical-session.target pipewire.service wireplumber.service pipewire-media-session.service
+After=pipewire-pulse.socket pipewire-pulse.service pulseaudio.socket pulseaudio.service
 PartOf=graphical-session.target
 # A development install binds the same shortcuts and pastes on the same keys.
 Conflicts=superwhisper-dev.service
