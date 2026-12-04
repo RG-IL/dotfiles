@@ -12,3 +12,9 @@ hl.window_rule({ match = { class = "spotify" }, workspace = "special:music" })
 -- XWayland apps (Steam etc): render at native 1440p instead of being
 -- stretched by the 1.07 desktop scale, keeps them pixel-crisp
 hl.config({ xwayland = { force_zero_scaling = true } })
+
+-- The recording renderer animates the glow inside its Wayland surface.
+hl.layer_rule({
+    match = { namespace = "^superwhisper-edge-glow$" },
+    no_anim = true,
+})
