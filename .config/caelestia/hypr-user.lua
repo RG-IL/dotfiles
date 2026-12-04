@@ -23,3 +23,13 @@ hl.layer_rule({
 hl.bind("F6", hl.dsp.exec_cmd("/usr/bin/true"), {
     description = "Wispr Flow push-to-talk",
 })
+
+-- Start the installed AppImage at login without opening its main window.
+hl.on("hyprland.start", function()
+    hl.exec_cmd([[
+        wispr_app="${XDG_DATA_HOME:-$HOME/.local/share}/wispr-flow/Wispr-Flow-Edge-Glow.AppImage"
+        if [ -x "$wispr_app" ]; then
+            exec "$wispr_app" --hidden
+        fi
+    ]])
+end)
