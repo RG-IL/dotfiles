@@ -1,0 +1,6 @@
+[Unit]
+Description=Update the Wispr Flow AppImage and preserve its bundled glow
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/update-wispr-flow

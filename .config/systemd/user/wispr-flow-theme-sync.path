@@ -1,5 +1,5 @@
 [Unit]
-Description=Watch the caelestia colour scheme for Superwhisper glow sync
+Description=Watch the Caelestia colour scheme for Wispr Flow glow sync
 
 [Path]
 # Watch the scheme DIRECTORY, not scheme/current.lua itself: caelestia

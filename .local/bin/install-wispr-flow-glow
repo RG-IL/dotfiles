@@ -1,27 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
-indicator="$data_dir/superwhisper/app/current/bin/superwhisper-indicator"
 
-if (( $# > 1 )); then
-    echo "Usage: install-wispr-flow-glow [edge-glow.AppImage]" >&2
+if (( $# != 1 )); then
+    echo "Usage: install-wispr-flow-glow edge-glow.AppImage" >&2
     exit 2
 fi
 
-if (( $# == 1 )); then
-    appimage="$data_dir/wispr-flow/Wispr-Flow-Edge-Glow.AppImage"
-    desktop="$data_dir/applications/wispr-flow-appimage.desktop"
-    if [[ ! "$1" -ef "$appimage" ]]; then
-        install -Dm755 -- "$1" "$appimage"
-    fi
-    if [[ ! -w /dev/uinput && ! -e /usr/lib/udev/rules.d/70-wispr-flow-uinput.rules ]]; then
-        "$appimage" --install-udev-rules
-    fi
+appimage="$data_dir/wispr-flow/Wispr-Flow-Edge-Glow.AppImage"
+desktop="$data_dir/applications/wispr-flow-appimage.desktop"
+if [[ ! "$1" -ef "$appimage" ]]; then
+    install -Dm755 -- "$1" "$appimage"
+    rm -f -- "$data_dir/wispr-flow/upstream-appimage.sha256"
+fi
+if [[ ! -w /dev/uinput && ! -e /usr/lib/udev/rules.d/70-wispr-flow-uinput.rules ]]; then
+    "$appimage" --install-udev-rules
+fi
 
-    install -d -- "$(dirname -- "$desktop")"
-    cat > "$desktop" <<EOF_DESKTOP
+install -d -- "$(dirname -- "$desktop")"
+cat > "$desktop" <<EOF_DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Wispr Flow
@@ -32,65 +30,11 @@ Terminal=false
 Categories=AudioVideo;
 StartupWMClass=Wispr Flow
 EOF_DESKTOP
-    systemctl --user daemon-reload
-    systemctl --user enable --now superwhisper-theme-sync.path
-    systemctl --user start superwhisper-theme-sync.service
-    if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-        quickshell kill -c wispr-flow-glow >/dev/null 2>&1 || true
-        hyprctl reload
-    fi
-    printf 'Installed Wispr Flow with the bundled renderer at %s\n' "$appimage"
-    exit 0
-fi
-
-if [[ ! -r "$config_dir/quickshell/wispr-flow-glow/shell.qml" ]]; then
-    echo "Stow the dotfiles before installing Wispr Flow Glow." >&2
-    exit 1
-fi
-
-sudo pacman -S --needed dbus libpulse python wl-clipboard
-if ! command -v quickshell >/dev/null; then
-    paru -S --needed quickshell-git
-fi
-if [[ ! -x "$indicator" ]]; then
-    installer=$(mktemp)
-    trap 'rm -f "$installer"' EXIT
-    curl -fsSL https://tux.superwhisper.com/install.sh -o "$installer"
-    sh "$installer"
-    [[ -x "$indicator" ]] || { echo "Superwhisper's indicator was not installed." >&2; exit 1; }
-fi
-
-# The AUR AppImage extraction can leave root-only directories in the package.
-# Repair those exact modes after installation and after subsequent upgrades.
-sudo install -d -m 0755 /etc/pacman.d/hooks
-sudo tee /etc/pacman.d/hooks/95-wispr-flow-directory-permissions.hook >/dev/null <<'HOOK'
-[Trigger]
-Operation = Install
-Operation = Upgrade
-Type = Package
-Target = wispr-flow-appimage
-
-[Action]
-Description = Making the installed Wispr Flow directories accessible
-When = PostTransaction
-Exec = /usr/bin/find -P /opt/wispr-flow-appimage -xdev -type d -uid 0 -perm 0700 -exec /usr/bin/chmod 0755 -- {} +
-HOOK
-paru -S --needed wispr-flow-appimage
-if [[ ! -x /usr/bin/wispr-flow ]]; then
-    # --needed skips the hook when the affected build is already installed.
-    sudo /usr/bin/find -P /opt/wispr-flow-appimage -xdev -type d -uid 0 -perm 0700 \
-        -exec /usr/bin/chmod 0755 -- '{}' +
-fi
-
-if [[ ! -e /usr/lib/udev/rules.d/70-wispr-flow-uinput.rules ]]; then
-    /usr/bin/wispr-flow --install-udev-rules
-fi
 systemctl --user daemon-reload
-systemctl --user enable --now superwhisper-theme-sync.path
-systemctl --user start superwhisper-theme-sync.service
-
+systemctl --user enable --now wispr-flow-theme-sync.path
+systemctl --user start wispr-flow-theme-sync.service
+systemctl --user enable --now wispr-flow-update.timer
 if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
     hyprctl reload
-    /usr/bin/quickshell -n -d -c wispr-flow-glow
 fi
-printf '%s\n' 'Wispr Flow Glow is installed. Launch Wispr Flow and set a dictation shortcut in its settings.'
+printf 'Installed Wispr Flow with the bundled renderer at %s\n' "$appimage"
