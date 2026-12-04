@@ -18,3 +18,8 @@ hl.layer_rule({
     match = { namespace = "^superwhisper-edge-glow$" },
     no_anim = true,
 })
+
+-- Wispr Flow reads F6 from the input device. Consume it for focused clients.
+hl.bind("F6", hl.dsp.exec_cmd("/usr/bin/true"), {
+    description = "Wispr Flow push-to-talk",
+})
