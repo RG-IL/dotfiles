@@ -1,3 +1,8 @@
+# Keep an AppImage path valid when setup moves into the home directory.
+if [[ -n "${WISPR_FLOW_APPIMAGE:-}" ]]; then
+    WISPR_FLOW_APPIMAGE=$(realpath -e -- "$WISPR_FLOW_APPIMAGE") || exit 1
+fi
+
 cd
 sudo pacman -S --needed --noconfirm stow base-devel rustup
 
@@ -128,11 +133,18 @@ if ! command -v kdeconnect-cli >/dev/null; then
     sudo pacman -S --needed --noconfirm kdeconnect
 fi
 
-# Superwhisper dictation: not packaged, official per-user installer instead.
-# Needs Wayland + systemd (both are set up above). Left Alt is push-to-talk;
-# the hypr dots ship hyprland.lua + bindings.lua, which load its shortcuts.
-curl -fsSL https://tux.superwhisper.com/install.sh | sh
-superwhisper shortcuts set hold "LeftAlt"
+# Bring your own native-glow build to install Wispr Flow on its own.
+if [[ -n "${WISPR_FLOW_APPIMAGE:-}" ]]; then
+    "$HOME/.local/bin/install-wispr-flow-glow" "$WISPR_FLOW_APPIMAGE" || exit 1
+else
+    curl -fsSL https://tux.superwhisper.com/install.sh | sh
+    superwhisper shortcuts set hold "LeftAlt"
+
+    read -rp "Install Wispr Flow with the Superwhisper edge glow? [y/N] " install_wispr_glow
+    if [[ "$install_wispr_glow" =~ ^[Yy]$ ]]; then
+        "$HOME/.local/bin/install-wispr-flow-glow" || exit 1
+    fi
+fi
 chmod +x ./qylock/sddm.sh && ./qylock/sddm.sh
 sudo systemctl enable sddm
 reboot
