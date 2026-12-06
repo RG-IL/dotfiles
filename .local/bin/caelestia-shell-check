@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Validate a candidate from the daily fork updater on Arch.
+set -euo pipefail
+
+candidate=$(realpath -e -- "$1")
+base_revision=$2
+jobs=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
+qt_bin=/usr/lib/qt6/bin
+check_dir=$(mktemp -d)
+base_source="$check_dir/base"
+
+cleanup() {
+    if [[ -f "$base_source/.git" ]]; then
+        git -C "$candidate" worktree remove --force "$base_source"
+    fi
+    rm -rf -- "$check_dir"
+}
+trap cleanup EXIT
+
+build_shell() {
+    cmake -S "$1" -B "$2" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+        -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+    cmake --build "$2" --parallel "$jobs"
+}
+
+lint_qml() (
+    cd -- "$1"
+    build=$2
+    label=$3
+    runtime="$check_dir/$label-runtime"
+    tooling="$check_dir/$label-tooling"
+    mkdir -m 700 -- "$runtime"
+    mkdir -- "$tooling" "$runtime/config" "$runtime/state" "$runtime/cache" "$runtime/data"
+    git archive HEAD | tar -x -C "$tooling"
+    touch "$tooling/.qmlls.ini"
+    qs_status=0
+    env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u DBUS_SESSION_BUS_ADDRESS \
+        QT_QPA_PLATFORM=offscreen \
+        XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$runtime/config" \
+        XDG_STATE_HOME="$runtime/state" XDG_CACHE_HOME="$runtime/cache" \
+        XDG_DATA_HOME="$runtime/data" QML2_IMPORT_PATH="$build/qml" \
+        timeout 2 qs -p "$tooling" > "$check_dir/$label-tooling.log" 2>&1 || qs_status=$?
+    vfs=$(sed -n 's/^buildDir="\(.*\)"$/\1/p' "$tooling/.qmlls.ini")
+    if [[ "$qs_status" == 255 ]] &&
+        grep -q 'No PanelWindow backend loaded\.' "$check_dir/$label-tooling.log"; then
+        # Offscreen QuickShell can generate imports without creating panel windows.
+        qs_status=0
+    fi
+    if [[ "$qs_status" != 0 && "$qs_status" != 124 ]] || [[ ! -d "$vfs/qs/modules" ]]; then
+        cat "$check_dir/$label-tooling.log" >&2
+        printf 'Could not prepare QuickShell imports for QML lint.\n' >&2
+        exit 1
+    fi
+
+    mapfile -d '' qml_files < <(git ls-files -z '*.qml')
+    report="$check_dir/$label-qml.json"
+    qt_imports=$("$qt_bin/qtpaths" --query QT_INSTALL_QML)
+    "$qt_bin/qmllint" --bare -I "$vfs" -I "$build/qml" -I "$qt_imports" \
+        --json "$report" "${qml_files[@]}"
+    jq -e '.files | type == "array" and length > 0' "$report" >/dev/null
+    jq -r '
+        .files[] | .filename as $file | .warnings[]
+        | select(.type == "error" or .type == "warning")
+        | [.type, $file, .id, .message] | @tsv
+    ' "$report" | LC_ALL=C sort > "$check_dir/$label-qml.txt"
+)
+
+cd -- "$candidate"
+git diff --check "$base_revision" HEAD
+printf 'Checking Caelestia formatting.\n'
+mapfile -d '' qml_files < <(git ls-files -z '*.qml')
+for qml_file in "${qml_files[@]}"; do
+    "$qt_bin/qmlformat" "$qml_file" | diff -u "$qml_file" -
+done
+python3 scripts/qml-lint-conventions.py
+git ls-files -z 'plugin/*.cpp' 'plugin/*.hpp' 'extras/*.cpp' 'extras/*.hpp' |
+    xargs -0 -r clang-format --dry-run --Werror
+
+printf 'Building the merge candidate.\n'
+build_shell "$candidate" "$check_dir/candidate-build"
+
+printf 'Checking QML and C++ lint.\n'
+lint_qml "$candidate" "$check_dir/candidate-build" candidate
+if grep -q '^error' "$check_dir/candidate-qml.txt"; then
+    cat "$check_dir/candidate-qml.txt" >&2
+    exit 1
+fi
+if [[ -s "$check_dir/candidate-qml.txt" ]]; then
+    # Compare against the existing fork with the same installed Qt and QuickShell.
+    # Some versions emit warnings about opaque QuickShell types in unchanged code.
+    printf 'Comparing QML warnings with the current fork on this toolchain.\n'
+    git worktree add --detach "$base_source" "$base_revision"
+    build_shell "$base_source" "$check_dir/base-build"
+    lint_qml "$base_source" "$check_dir/base-build" base
+    LC_ALL=C comm -13 "$check_dir/base-qml.txt" "$check_dir/candidate-qml.txt" > "$check_dir/new-qml.txt"
+    if [[ -s "$check_dir/new-qml.txt" ]]; then
+        cat "$check_dir/new-qml.txt" >&2
+        exit 1
+    fi
+    printf '%s existing QML warnings match the prior fork.\n' "$(wc -l < "$check_dir/candidate-qml.txt")"
+fi
+
+run-clang-tidy -p "$check_dir/candidate-build" -quiet -j "$jobs" -warnings-as-errors='*' \
+    -source-filter='^(?!.*/candidate-build/).*\.cpp$'

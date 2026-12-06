@@ -8,6 +8,7 @@ bluetui
 bluez
 bluez-utils
 btop
+clang
 cliphist
 cmake
 curl

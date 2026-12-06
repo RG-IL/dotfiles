@@ -13,13 +13,15 @@ installed, run `caelestia-shell-update --setup` to repeat the build and link ste
 - `caelestia-shell-update` checks the latest official Shell release. If the
   release commit is in `origin/daily`, it fast-forwards the fork checkout.
   While the release is waiting for a sync, it rebuilds the current checkout.
-- **Update → Caelestia** runs the same check and calls the official
-  `caelestia update --noconfirm` for packages and Caelestia dotfiles. The
-  updater restarts the shell after the fork build. Sudo can still ask for
-  your password.
-
-The fork sync should merge the official release commit into `daily` and push
-the branch with the release commit in its history.
+- **Update → Caelestia** tests any missing official release in a temporary
+  checkout and prints the conflicting files if Git cannot merge it. It runs
+  the local Arch build, formatting, and QML and C++ lint checks before pushing
+  a clean merge to `origin/daily`. QML warnings are compared with the current
+  fork using the same installed toolchain, and a new warning stops the sync.
+  Pushing requires GitHub write access.
+- After the release check and any sync, the menu calls the official
+  `caelestia update --noconfirm` for packages and Caelestia dotfiles, then builds
+  and restarts the local shell. Sudo can still ask for your password.
 
 The empty `~/.config/caelestia/menu/menu.jsonc` lets the fork supply the menu and
 actions.

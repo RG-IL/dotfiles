@@ -2,6 +2,7 @@
 # Build the daily fork for setup, or update and restart it.
 set -euo pipefail
 
+script_dir=$(dirname -- "$(realpath -e -- "$0")")
 repo="$HOME/Projects/caelestia-shell"
 remote=https://github.com/RG-IL/shell.git
 upstream=https://github.com/caelestia-dots/shell.git
@@ -41,6 +42,56 @@ EOF
     PATH="$hook_bin:$PATH" CAELESTIA_OFFICIAL_CLI="$official_cli" "$official_cli" update --noconfirm
 )
 
+sync_release() (
+    set -euo pipefail
+    base_revision=$1
+    incoming_revision=$2
+    tag=$3
+    merge_dir=$(mktemp -d)
+    checkout="$merge_dir/shell"
+
+    cleanup() {
+        if [[ -f "$checkout/.git" ]]; then
+            git -C "$repo" worktree remove --force "$checkout"
+        fi
+        rm -rf -- "$merge_dir"
+    }
+    trap cleanup EXIT
+
+    printf 'Testing a merge of official release %s into %s (%s).\n' "$tag" "$branch" "$base_revision" >&2
+    git -C "$repo" worktree add --detach "$checkout" "$base_revision" >&2
+    if ! git -C "$checkout" -c rerere.enabled=false merge --no-ff --no-edit "$incoming_revision" >&2; then
+        printf 'Could not merge official release %s. Fix any conflicts before updating %s.\n' "$tag" "$branch" >&2
+        git -C "$checkout" diff --name-only --diff-filter=U >&2
+        exit 1
+    fi
+
+    candidate=$(git -C "$checkout" rev-parse HEAD)
+    git -C "$checkout" merge-base --is-ancestor "$base_revision" "$candidate"
+    git -C "$checkout" merge-base --is-ancestor "$incoming_revision" "$candidate"
+    if ! "$script_dir/caelestia-shell-check" "$checkout" "$base_revision" >&2; then
+        printf 'Validation failed for %s (%s). Stopping the sync.\n' "$tag" "$candidate" >&2
+        exit 1
+    fi
+    if [[ $(git -C "$checkout" rev-parse HEAD) != "$candidate" ||
+        -n $(git -C "$checkout" status --porcelain --untracked-files=no) ]]; then
+        printf 'The merge checkout changed during validation. Stopping the sync.\n' >&2
+        exit 1
+    fi
+
+    remote_ref=$(git -C "$repo" ls-remote --exit-code origin "refs/heads/$branch")
+    if [[ ${remote_ref%%[[:space:]]*} != "$base_revision" ]]; then
+        printf 'origin/%s advanced during validation. Run the updater again.\n' "$branch" >&2
+        exit 1
+    fi
+
+    GIT_TERMINAL_PROMPT=0 git -C "$repo" push --no-follow-tags origin "$candidate:refs/heads/$branch" >&2
+    git -C "$repo" fetch --no-tags origin "$branch" >&2
+    git -C "$repo" merge-base --is-ancestor "$candidate" FETCH_HEAD
+    printf 'Published and verified official release %s at %s.\n' "$tag" "$candidate" >&2
+    printf '%s\n' "$candidate"
+)
+
 mode=${1:-}
 case "$mode" in
     --setup)
@@ -56,7 +107,7 @@ case "$mode" in
 esac
 
 if [[ ! -e "$repo/.git" ]] ||
-    [[ $(git -C "$repo" remote get-url origin) != "$remote" ||
+    [[ $(git -C "$repo" config --get remote.origin.url) != "$remote" ||
         $(git -C "$repo" branch --show-current) != "$branch" ]]; then
     printf 'Expected %s from %s at %s.\n' "$branch" "$remote" "$repo" >&2
     exit 1
@@ -86,10 +137,12 @@ if [[ "$mode" != --setup ]]; then
         printf 'Could not verify the latest official Caelestia Shell release.\n' >&2
         exit 1
     fi
-    git -C "$repo" fetch --no-tags "$upstream" "refs/tags/$release_tag"
+    git -C "$repo" fetch --no-tags "$upstream" "refs/tags/$release_tag:refs/tags/$release_tag"
     release_revision=$(git -C "$repo" rev-parse 'FETCH_HEAD^{commit}')
     if git -C "$repo" merge-base --is-ancestor "$release_revision" "$update_revision"; then
         printf 'Official release %s is included in origin/%s.\n' "$release_tag" "$branch"
+    elif [[ "$mode" == --noconfirm ]]; then
+        update_revision=$(sync_release "$update_revision" "$release_revision" "$release_tag")
     else
         printf 'Official release %s is waiting for the fork sync. Keeping the current fork revision.\n' "$release_tag"
         update_revision=$(git -C "$repo" rev-parse HEAD)
