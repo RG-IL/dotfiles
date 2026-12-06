@@ -1,4 +1,4 @@
-# daily driver: symlink to the caelestia-shell PR checkout (see setup.sh / README)
+# Daily shell checkout symlink (see setup.sh / README).
 .config/quickshell/caelestia
 .config/nvim/lazy-lock.json
 # runtime file toggling the default AI assistant in nvim

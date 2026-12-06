@@ -4,6 +4,7 @@
 ^/packages\.txt$
 ^/aur-packages\.txt$
 ^/\.gitignore$
+^/\.config/quickshell/caelestia$
 ^/etc-sddm/
 ^/README.*
 \.stow-local-ignore

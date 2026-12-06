@@ -1,19 +1,20 @@
 # Shell setup
 
-## Daily driver — the PR checkout
+## Daily fork
 
-`caelestia` is a symlink to `~/Projects/caelestia-shell`, the `feat/launcher-menu`
-branch of caelestia-shell (PR #2359). All the usual commands are unchanged —
-`caelestia shell -d`, `-k`, `-r -d`, `toaster ...` — and now run the PR tree.
-Because that tree ships its own Caelestia QML modules, `hyprland/env.lua` points
-`QML2_IMPORT_PATH` and `CAELESTIA_LIB_DIR` at its `build/` directory.
+`~/.config/quickshell/caelestia` points to `~/Projects/caelestia-shell`, checked
+out on `RG-IL/shell:daily`. Hyprland sets `QML2_IMPORT_PATH` and
+`CAELESTIA_LIB_DIR` to load that checkout's built modules when it starts Caelestia.
 
-- `caelestia-shell-update` — pull the branch, rebuild, restart the daily shell.
-  Needs `cmake` and `ninja` (installed explicitly with pacman).
-- `caelestia-shell-pr` — start the PR shell with its build paths set.
+`setup.sh` clones the current `daily` branch on a fresh machine, builds the
+shell, and creates the symlink for the next login. With the dependencies
+installed, run `caelestia-shell-update --setup` to repeat the build and link step.
 
-The PR checkout replaces the old custom launcher tree until the launcher changes
-are merged and shipped in a regular Caelestia release. The empty
-`~/.config/caelestia/menu/menu.jsonc` lets the checkout supply the menu and actions.
-**Update → Caelestia** runs the standard `caelestia update`; use
-`caelestia-shell-update` to update and rebuild the PR checkout itself.
+- `caelestia-shell-update` fetches the fork, fast-forwards the checkout, builds,
+  and restarts the shell.
+- **Update → Caelestia** runs `caelestia-shell-update --noconfirm` in a terminal.
+  This also runs `paru -Syu --noconfirm` before rebuilding. Sudo can still ask
+  for your password.
+
+The empty `~/.config/caelestia/menu/menu.jsonc` lets the fork supply the menu and
+actions.

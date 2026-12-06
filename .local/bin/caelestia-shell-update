@@ -1,9 +1,83 @@
 #!/usr/bin/env bash
-# Update the PR checkout, rebuild its QML plugins, and restart the daily shell.
+# Build the daily fork for setup, or update and restart it.
 set -euo pipefail
 
 repo="$HOME/Projects/caelestia-shell"
+remote=https://github.com/RG-IL/shell.git
+branch=daily
 
-git -C "$repo" pull --ff-only origin feat/launcher-menu
-cmake --build "$repo/build"
-"$HOME/.local/bin/caelestia-shell-pr"
+clone_shell() (
+    mkdir -p -- "$(dirname -- "$repo")"
+    clone_dir=$(mktemp -d "$repo.clone.XXXXXXXX")
+    trap 'rm -rf -- "$clone_dir"' EXIT
+
+    git clone --single-branch --branch "$branch" "$remote" "$clone_dir"
+    mv -T -- "$clone_dir" "$repo"
+    trap - EXIT
+)
+
+mode=${1:-}
+case "$mode" in
+    --setup)
+        if [[ ! -e "$repo" && ! -L "$repo" ]]; then
+            clone_shell
+        fi
+        ;;
+    ""|--noconfirm) ;;
+    *)
+        printf 'Usage: %s [--setup | --noconfirm]\n' "${0##*/}" >&2
+        exit 2
+        ;;
+esac
+
+if [[ ! -e "$repo/.git" ]] ||
+    [[ $(git -C "$repo" remote get-url origin) != "$remote" ||
+        $(git -C "$repo" branch --show-current) != "$branch" ]]; then
+    printf 'Expected %s from %s at %s.\n' "$branch" "$remote" "$repo" >&2
+    exit 1
+fi
+
+git_dir=$(git -C "$repo" rev-parse --absolute-git-dir)
+exec {update_lock_fd}>"$git_dir/caelestia-update.lock"
+if ! flock -n "$update_lock_fd"; then
+    printf 'A Caelestia build or update is already running.\n' >&2
+    exit 1
+fi
+
+if [[ "$mode" != --setup ]]; then
+    if [[ -n $(git -C "$repo" status --porcelain --untracked-files=no) ]]; then
+        printf 'Commit or stash changes in %s before updating.\n' "$repo" >&2
+        exit 1
+    fi
+    git -C "$repo" fetch origin "$branch"
+    update_revision=$(git -C "$repo" rev-parse FETCH_HEAD)
+    if ! git -C "$repo" merge-base --is-ancestor HEAD "$update_revision"; then
+        printf 'Cannot fast-forward %s to origin/%s.\n' "$repo" "$branch" >&2
+        exit 1
+    fi
+    if [[ "$mode" == --noconfirm ]]; then
+        paru -Syu --noconfirm
+    fi
+    git -C "$repo" merge --ff-only "$update_revision"
+fi
+
+if [[ -f "$repo/build/CMakeCache.txt" ]]; then
+    cmake -S "$repo" -B "$repo/build"
+else
+    cmake -S "$repo" -B "$repo/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+fi
+cmake --build "$repo/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+
+if [[ "$mode" == --setup ]]; then
+    config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
+    config_link="$config_dir/caelestia"
+    mkdir -p -- "$config_dir"
+    if [[ ! -L "$config_link" || ! "$config_link" -ef "$repo" ]]; then
+        ln -sT -- "$repo" "$config_link"
+    fi
+else
+    (
+        exec {update_lock_fd}>&-
+        "$HOME/.local/bin/caelestia-shell-pr"
+    )
+fi

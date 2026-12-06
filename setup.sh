@@ -1,3 +1,7 @@
+#!/usr/bin/env bash
+
+dotfiles_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || exit 1
+
 # Keep an AppImage path valid when setup moves into the home directory.
 if [[ -n "${WISPR_FLOW_APPIMAGE:-}" ]]; then
     WISPR_FLOW_APPIMAGE=$(realpath -e -- "$WISPR_FLOW_APPIMAGE") || exit 1
@@ -22,19 +26,19 @@ export PATH="$HOME/.cargo/bin:$PATH"
 makepkg -si
 cd ..
 rm -rf paru/
-paru -S caelestia-cli
-caelestia install --disable-components micro,firefox,fish,foot,starship
-sudo pacman -S --needed - <dotfiles/packages.txt
-paru -S --needed - <dotfiles/aur-packages.txt
+paru -S caelestia-cli || exit 1
+caelestia install --disable-components micro,firefox,fish,foot,starship || exit 1
+sudo pacman -S --needed - <"$dotfiles_dir/packages.txt" || exit 1
+paru -S --needed - <"$dotfiles_dir/aur-packages.txt" || exit 1
 rm -rf ~/.bashrc
 rm -rf ~/.config/fastfetch/
 rm -rf ~/.config/caelestia/
 rm -rf ~/.config/btop/
 rm -rf ~/.config/lazygit/
 rm -rf ~/.config/hypr/
-cd dotfiles
-stow .
-~/.config/quickshell/caelestia/sync-upstream.sh
+cd "$dotfiles_dir" || exit 1
+stow --target="$HOME" . || exit 1
+"$HOME/.local/bin/caelestia-shell-update" --setup || exit 1
 git clone https://github.com/Darkkal44/qylock
 
 # Timezone: Israel. Hardware clock stays UTC, NTP keeps time accurate.

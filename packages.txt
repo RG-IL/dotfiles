@@ -38,6 +38,7 @@ man-pages
 minisign
 neovim
 networkmanager
+ninja
 nodejs
 noto-fonts
 noto-fonts-cjk
@@ -55,6 +56,7 @@ qrencode
 qt6-5compat
 qt6-multimedia
 qt6-multimedia-ffmpeg
+qt6-shadertools
 qt6-svg
 qt6-virtualkeyboard
 rebuild-detector
