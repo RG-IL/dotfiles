@@ -13,4 +13,5 @@ ttf-rubik-vf
 zsh-fast-syntax-highlighting
 banana-cursor-bin
 clock-tui
+wispr-flow-appimage
 zen-browser-bin
