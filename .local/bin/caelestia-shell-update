@@ -4,6 +4,8 @@ set -euo pipefail
 
 repo="$HOME/Projects/caelestia-shell"
 remote=https://github.com/RG-IL/shell.git
+upstream=https://github.com/caelestia-dots/shell.git
+release_api=https://api.github.com/repos/caelestia-dots/shell/releases/latest
 branch=daily
 
 clone_shell() (
@@ -14,6 +16,29 @@ clone_shell() (
     git clone --single-branch --branch "$branch" "$remote" "$clone_dir"
     mv -T -- "$clone_dir" "$repo"
     trap - EXIT
+)
+
+run_official_update() (
+    official_cli=$(command -v caelestia)
+    hook_bin=$(mktemp -d)
+    trap 'rm -rf -- "$hook_bin"' EXIT
+    # Defer the official post-update shell restart until the fork has been rebuilt.
+    cat > "$hook_bin/caelestia" <<'EOF'
+#!/usr/bin/env bash
+if [[ ${1:-} == shell ]]; then
+    for arg in "${@:2}"; do
+        case "$arg" in
+            -r|--restart)
+                printf 'Caelestia will restart after the fork build.\n'
+                exit 0
+                ;;
+        esac
+    done
+fi
+exec "$CAELESTIA_OFFICIAL_CLI" "$@"
+EOF
+    chmod +x "$hook_bin/caelestia"
+    PATH="$hook_bin:$PATH" CAELESTIA_OFFICIAL_CLI="$official_cli" "$official_cli" update --noconfirm
 )
 
 mode=${1:-}
@@ -49,14 +74,29 @@ if [[ "$mode" != --setup ]]; then
         printf 'Commit or stash changes in %s before updating.\n' "$repo" >&2
         exit 1
     fi
-    git -C "$repo" fetch origin "$branch"
+    git -C "$repo" fetch --no-tags origin "$branch"
     update_revision=$(git -C "$repo" rev-parse FETCH_HEAD)
     if ! git -C "$repo" merge-base --is-ancestor HEAD "$update_revision"; then
         printf 'Cannot fast-forward %s to origin/%s.\n' "$repo" "$branch" >&2
         exit 1
     fi
+    if ! release_tag=$(curl -fsSL --retry 2 --max-time 15 "$release_api" |
+        jq -er '.tag_name | strings | select(length > 0)') ||
+        ! git check-ref-format "refs/tags/$release_tag"; then
+        printf 'Could not verify the latest official Caelestia Shell release.\n' >&2
+        exit 1
+    fi
+    git -C "$repo" fetch --no-tags "$upstream" "refs/tags/$release_tag"
+    release_revision=$(git -C "$repo" rev-parse 'FETCH_HEAD^{commit}')
+    if git -C "$repo" merge-base --is-ancestor "$release_revision" "$update_revision"; then
+        printf 'Official release %s is included in origin/%s.\n' "$release_tag" "$branch"
+    else
+        printf 'Official release %s is waiting for the fork sync. Keeping the current fork revision.\n' "$release_tag"
+        update_revision=$(git -C "$repo" rev-parse HEAD)
+    fi
+
     if [[ "$mode" == --noconfirm ]]; then
-        paru -Syu --noconfirm
+        run_official_update
     fi
     git -C "$repo" merge --ff-only "$update_revision"
 fi
