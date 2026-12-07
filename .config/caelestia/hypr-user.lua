@@ -13,6 +13,18 @@ hl.window_rule({ match = { class = "spotify" }, workspace = "special:music" })
 -- stretched by the 1.07 desktop scale, keeps them pixel-crisp
 hl.config({ xwayland = { force_zero_scaling = true } })
 
+-- Wispr Flow may create its original pill while recording. Keep it invisible
+-- until the AppImage bridge can close it without interrupting dictation.
+hl.window_rule({
+    match = { class = "^wispr-flow$", initial_title = "^Flow Status Indicator$" },
+    opacity = "0 override 0 override 0 override",
+    no_initial_focus = true,
+    no_focus = true,
+    no_shadow = true,
+    no_blur = true,
+    no_anim = true,
+})
+
 -- The recording renderer animates the glow inside its Wayland surface.
 hl.layer_rule({
     match = { namespace = "^superwhisper-edge-glow$" },

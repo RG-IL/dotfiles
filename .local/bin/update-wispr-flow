@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Rebuild the installed glow-enabled AppImage from the latest Linux release."""
+import argparse
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -15,6 +17,9 @@ DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "
 IMAGE = DATA / "Wispr-Flow-Edge-Glow.AppImage"
 STAMP = DATA / "upstream-appimage.sha256"
 TOOL = DATA / "appimagetool"
+TOOL_RELEASE = DATA / "appimagetool-release.json"
+PREVIOUS = DATA / "previous"
+REJECTED = DATA / "rolled-back-upstream.sha256"
 ARCH = platform.machine()
 BRIDGE = Path("usr/lib/wispr-flow/edge-glow")
 EXEC_LINE = 'exec "$electron_bin" "${electron_args[@]}" "$@" >> "$log_file" 2>&1'
@@ -26,11 +31,18 @@ fi
 '''
 
 
-def release_asset(repo, matches):
-    request = Request(f"https://api.github.com/repos/{repo}/releases/latest",
+def release_asset(repo, matches, *, stable_tag=False):
+    endpoint = "releases?per_page=30" if stable_tag else "releases/latest"
+    request = Request(f"https://api.github.com/repos/{repo}/{endpoint}",
                       headers={"Accept": "application/vnd.github+json"})
     with urlopen(request, timeout=30) as response:
         release = json.load(response)
+    if stable_tag:
+        release = next((item for item in release
+                        if not item["draft"] and not item["prerelease"]
+                        and re.fullmatch(r"v?\d+\.\d+\.\d+", item["tag_name"])), None)
+        if release is None:
+            raise RuntimeError(f"No stable tagged release in {repo}")
     assets = [asset for asset in release["assets"] if matches(asset["name"])]
     if len(assets) != 1 or not (assets[0].get("digest") or "").startswith("sha256:"):
         raise RuntimeError(f"No unique SHA-256-verified AppImage in {repo}")
@@ -51,19 +63,83 @@ def run(*args, cwd=None, env=None):
     subprocess.run(args, cwd=cwd, env=env, check=True, stdout=subprocess.DEVNULL)
 
 
+def update_packager(work):
+    tag, asset = release_asset("AppImage/appimagetool",
+                               lambda name: name == f"appimagetool-{ARCH}.AppImage",
+                               stable_tag=True)
+    release = json.dumps({"tag": tag, "digest": asset["digest"]}) + "\n"
+    if TOOL.is_file() and TOOL_RELEASE.is_file() and TOOL_RELEASE.read_text() == release:
+        return
+
+    candidate = work / TOOL.name
+    metadata = work / TOOL_RELEASE.name
+    download(asset, candidate)
+    run(candidate, "--appimage-offset")
+    metadata.write_text(release)
+    TOOL_RELEASE.unlink(missing_ok=True)
+    candidate.replace(TOOL)
+    metadata.replace(TOOL_RELEASE)
+    print(f"Installed appimagetool {tag}.")
+
+
+def save_previous(work):
+    backup = work / PREVIOUS.name
+    backup.mkdir()
+    os.link(IMAGE, backup / IMAGE.name)
+    if STAMP.is_file():
+        shutil.copy2(STAMP, backup / STAMP.name)
+
+    retired = work / "retired"
+    if PREVIOUS.exists():
+        PREVIOUS.rename(retired)
+    try:
+        backup.rename(PREVIOUS)
+    except OSError:
+        if retired.exists():
+            retired.rename(PREVIOUS)
+        raise
+
+
+def replace_installed(image, digest):
+    # Invalidate the stamp first so an interruption cannot leave a stale match.
+    STAMP.unlink(missing_ok=True)
+    image.replace(IMAGE)
+    if digest is not None:
+        digest.replace(STAMP)
+
+
+def rollback():
+    previous_image = PREVIOUS / IMAGE.name
+    if not previous_image.is_file():
+        raise RuntimeError("No previous AppImage is available yet")
+    with tempfile.TemporaryDirectory(dir=DATA, prefix=".rollback-") as temp:
+        work = Path(temp)
+        replacement = work / IMAGE.name
+        os.link(previous_image, replacement)
+        previous_stamp = PREVIOUS / STAMP.name
+        stamp = work / STAMP.name
+        if previous_stamp.is_file():
+            shutil.copy2(previous_stamp, stamp)
+        if STAMP.is_file() and (not stamp.exists() or STAMP.read_bytes() != stamp.read_bytes()):
+            rejected = work / REJECTED.name
+            shutil.copy2(STAMP, rejected)
+            rejected.replace(REJECTED)
+        replace_installed(replacement, stamp if stamp.exists() else None)
+    print("Restored the previous Wispr Flow AppImage. Automatic updates skip the rolled-back release.")
+
+
 def update():
     tag, asset = release_asset("wispr-flow-linux/wispr-flow-linux",
                                lambda name: name.endswith(f"-{ARCH}.AppImage"))
-    if STAMP.exists() and STAMP.read_text().strip() == asset["digest"]:
-        print(f"Wispr Flow is current ({tag}).")
-        return
     with tempfile.TemporaryDirectory(dir=DATA, prefix=".update-") as temp:
         work = Path(temp)
-        if not TOOL.exists():
-            _, packager = release_asset("AppImage/appimagetool",
-                                        lambda name: name == f"appimagetool-{ARCH}.AppImage")
-            download(packager, work / "appimagetool")
-            (work / "appimagetool").replace(TOOL)
+        update_packager(work)
+        if STAMP.is_file() and STAMP.read_text().strip() == asset["digest"]:
+            print(f"Wispr Flow is current ({tag}).")
+            return
+        if REJECTED.is_file() and REJECTED.read_text().strip() == asset["digest"]:
+            print(f"Skipping the rolled-back Wispr Flow release ({tag}).")
+            return
         upstream = work / "upstream.AppImage"
         download(asset, upstream)
 
@@ -97,19 +173,25 @@ def update():
         run(replacement, "--appimage-extract", str(BRIDGE / "bridge.py"), cwd=verification)
         if not (verification / "squashfs-root" / BRIDGE / "bridge.py").is_file():
             raise RuntimeError("Rebuilt AppImage is missing its glow bridge")
-        replacement.replace(IMAGE)
         stamp = work / "digest"
         stamp.write_text(asset["digest"] + "\n")
-        stamp.replace(STAMP)
+        save_previous(work)
+        replace_installed(replacement, stamp)
         print(f"Installed {tag} with the bundled glow. The next launch uses the update.")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rollback", action="store_true", help="Restore the previous installed AppImage")
+    args = parser.parse_args()
     if not IMAGE.is_file():
         raise SystemExit("Install the glow-enabled Wispr Flow AppImage first.")
     with (DATA / ".update.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            update()
+            if args.rollback:
+                rollback()
+            else:
+                update()
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
             raise SystemExit(f"Wispr Flow update failed: {error}") from error
