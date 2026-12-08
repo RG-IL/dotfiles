@@ -5,6 +5,8 @@
 Never, and I mean never, remove JumpGame and JumpGame_Github
 ALWAYS USE UNSLOP SKILL
 
+For Raphael's Caelestia Shell or launcher, load the `caelestia-shell` skill before editing or updating it.
+
 ### sudo
 
 Every time you need sudo, first check if passwordless sudo is enabled: `sudo -n true`. If it fails, use the full path, because the caelestia menu bin directory is not on PATH in agent shells:

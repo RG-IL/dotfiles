@@ -1,0 +1,39 @@
+---
+name: caelestia-shell
+description: Customize, troubleshoot, or update Raphael's Caelestia Shell (also called Celestia) on Arch Linux and Hyprland. Use for launcher and menu changes, clipboard or picker behavior, shell settings, bars, monitor overrides, shortcuts, QML, and fork builds or deployment.
+---
+
+# Customize Caelestia Shell
+
+## Find the right copy
+
+- Personal settings and update scripts are versioned in `~/dotfiles`. Their live counterparts are under `~/.config` and `~/.local/bin`. Some live settings are regular files, so compare them with the tracked copies before editing. Preserve any local differences and apply the requested change to both when it should take effect on this machine and survive a fresh setup.
+- Shell source lives in `~/Projects/caelestia-shell`. The fork is `RG-IL/shell`, and `origin/daily` is the source branch for Raphael's builds. Upstream is `caelestia-dots/shell`. Check the working branch and status before editing source.
+- `~/.config/quickshell/caelestia` points to the active, versioned build under `~/.local/share/caelestia/shell/releases/`. Use `readlink -e ~/.config/quickshell/caelestia` and `cat ~/.config/quickshell/caelestia/.revision` to identify what is running. Use the active build to inspect current behavior, and make changes in the appropriate source or override directory below. Keep installed build files read-only during customization.
+
+## Choose where to edit
+
+| Change | Live path or source |
+| --- | --- |
+| Personal menu entries, icons, labels, and commands | `~/.config/caelestia/menu/menu.jsonc` |
+| Personal menu helper scripts | `~/.config/caelestia/menu/bin/` |
+| Launcher preferences, bar, appearance, and other shell settings | `~/.config/caelestia/shell.json`. Verify keys and accepted values in `plugin/src/Caelestia/Config/` or the README at the relevant shell revision. |
+| Per-monitor settings | `~/.config/caelestia/monitors/<output>/shell.json`. List output names with `hyprctl monitors -j` and check whether the setting supports a monitor override. |
+| Caelestia CLI settings | `~/.config/caelestia/cli.json` |
+| Hyprland keyboard shortcuts, startup, and window or layer rules | `~/dotfiles/.config/hypr/hyprland/`. Start with `keybinds.lua`, `execs.lua`, or `rules.lua` and check the corresponding live file. |
+| Personal changes to the shell's QML or JavaScript | `~/.config/caelestia/shell-overrides/`, described below. |
+| Shared shell behavior, bundled defaults, or native plugins | Work on `daily` in `~/Projects/caelestia-shell`. Menu defaults and bundled helpers are in `assets/menu/`. Launcher code is in `modules/launcher/`, and native settings and services are in `plugin/src/Caelestia/`. |
+| Update, activation, or first install | `~/dotfiles/.local/bin/caelestia-shell-update`, `caelestia-shell-deployment.bash`, `caelestia-shell-pr`, and `~/dotfiles/setup.sh`. The current deployment guide is `~/dotfiles/.config/quickshell/README.md`. |
+
+The personal menu file merges over the bundled `assets/menu/menu.jsonc` and reloads on save. Use the same dotted ID to change fields, a new dotted ID to add a row, and `"enabled": false` to hide a built-in row. Inspect `assets/menu/menu.jsonc` in the active build for current IDs and `modules/launcher/services/MenuModel.js` for merge rules. Executable helpers in the personal menu bin take precedence over bundled helpers. Use `menu-term` for commands that need a terminal. `>` opens launcher actions, while the system menu has its own configurable prefix and default view in `launcher.menu`.
+
+For QML-only changes, copy the relevant file from the build you intend to customize into `shell-overrides/`, preserving its relative path. For example, an override of `modules/launcher/MenuList.qml` goes in `~/.config/caelestia/shell-overrides/modules/launcher/MenuList.qml`. The updater accepts `shell.qml` and `.qml`, `.js`, or `.mjs` files under `components/`, `daemons/`, `modules/`, `services/`, and `utils/`. `caelestia-shell-update --apply-overrides` uses a prepared build when available, otherwise the active build. Check for an existing prepared build before choosing the source file. The command tests and stages the result using the existing native modules. Remove the override and rerun it to restore the bundled file. New release builds apply these overrides again.
+
+## Update and activation
+
+- **Update → Caelestia** calls `~/.local/bin/caelestia-shell-update --noconfirm`. With the same official stable release, it runs `caelestia update --noconfirm` for packages and Caelestia dotfiles. Syncing upstream commits, compiling, and activation wait for a new stable release.
+- When upstream publishes a new stable release, the updater checks that the exact release commit is in official `main`. It trial-merges the current `main` tip into `origin/daily`, so the resulting fork build can include commits after the release tag. A conflict lists the files and sends a notification. On a clean merge, the updater builds as needed, verifies startup in an isolated Wayland session, pushes the merge, and activates the validated build. The existing shell remains available if the check fails.
+- Keep custom source commits on `daily` and push them when authorized. The updater merges into the published `origin/daily` history. Keep force pushes, upstream pushes, and PR work outside routine personal updates.
+- A manually prepared build, including a local QML override or a repair from `caelestia-shell-update --rebuild`, activates with **Ctrl+Super+Alt+R** or `caelestia-shell-pr`. `caelestia-shell-pr --rollback` returns to the previous installed build. `--start` starts the active build and is used by Hyprland at login. `setup.sh` prepares the first build on a fresh install.
+
+Validate the smallest affected surface. Use strict JSON checks for `shell.json` and `cli.json`, the menu parser for JSONC, and `bash -n` for Bash helpers. `qs -c caelestia ipc show` lists the active shell's IPC commands. For a fork build or lint check, `~/dotfiles/.local/bin/caelestia-shell-check <candidate-checkout> <base-revision>` takes a checkout containing the candidate commit and a comparison SHA. For a visual change, apply the local `favorite-theme` skill and verify the result in the running shell when available. Invoke package updates, deployment, restarts, commits, or pushes only when they are part of the user's request.
