@@ -1,6 +1,8 @@
 # Shared by the update, login, and manual restart commands.
-shell_config="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+shell_config="$config_home/quickshell/caelestia"
 shell_deploy="${XDG_DATA_HOME:-$HOME/.local/share}/caelestia/shell"
+shell_overrides="$config_home/caelestia/shell-overrides"
 
 point_shell_link() (
     local target=$1 link=$2 staging
@@ -52,6 +54,10 @@ validate_prepared_shell() {
 
 check_shell_startup() {
     local release=$1 log=$2
+    if ! command -v bwrap >/dev/null || ! command -v labwc >/dev/null; then
+        printf 'Install bubblewrap and labwc to test Caelestia startup.\n' >&2
+        return 1
+    fi
     printf 'Testing full Caelestia startup in an isolated Wayland session.\n'
 
     # Give the test its own display, home directory, and runtime services.
@@ -123,118 +129,235 @@ recheck_shell_startup() (
         touch -- "$release/.startup-checked"
 )
 
-show_prepared_shell() {
+publish_shell() {
     local release=$1 mode=$2
     if [[ "$mode" == --setup && ! -e "$shell_config" && ! -L "$shell_config" ]]; then
         point_shell_link "$release" "$shell_config"
     else
-        printf '\nShell build prepared. Activate and restart when ready.\n  %q\n' "$HOME/.local/bin/caelestia-shell-pr"
+        point_shell_link "$release" "$shell_deploy/prepared" || return 1
+        if [[ "$mode" != --noconfirm ]]; then
+            printf '\nShell build prepared. Activate and restart when ready.\n  %q\n' "$HOME/.local/bin/caelestia-shell-pr"
+        fi
     fi
 }
 
+shell_matches_release() {
+    local build=$1 repo=$2 tag=$3 release=$4 revision=$5 version
+    if [[ -f "$build/.upstream-release" ]]; then
+        [[ $(<"$build/.upstream-release") == "$tag $release" ]]
+    else
+        # Check the packaged version too. A legacy fork build can already
+        # contain development commits that were released after it was built.
+        version=$("$build/build/lib/version" --terse | sed -n '2p') || return 1
+        [[ "$version" == "${tag#v}" ]] && git -C "$repo" merge-base --is-ancestor "$release" "$revision"
+    fi
+}
+
+activate_shell_update() (
+    exec {publish_lock}>&- {update_lock_fd}>&-
+    "$script_dir/caelestia-shell-pr" --activate "$1"
+    printf 'Caelestia is active at %s.\n' "$(shell_build_revision "$1")"
+)
+
 prepare_shell() (
-    local repo=$1 source_revision=$2 release_revision=$3 release_tag=$4 mode=$5 source_name=$6
-    local local_ref=${7:-} previous_local_revision=${8:-}
-    local revision package_state prepared active prepared_revision active_revision required_revision
-    local cached="" variant scratch release installed=false
+    local repo=$1 branch=$2 release_tag=$3 release_revision=$4 mode=$5
+    local prepared active previous candidate candidate_revision revision package_state
+    local cached="" fallback="" upstream_release="" scratch base="" release="" new_base="" new_overlay="" daily_revision=""
+    local -a candidates
+    local -a overrides=() version_option=()
     mkdir -p -- "$shell_deploy/releases"
     exec {publish_lock}>"$shell_deploy/activation.lock"
     flock "$publish_lock"
-    package_state=$(shell_package_state) || exit 1
     prepared=$(readlink -e -- "$shell_deploy/prepared" || true)
     active=$(readlink -e -- "$shell_config" || true)
-    prepared_revision=$(shell_build_revision "$prepared" || true)
-    active_revision=$(shell_build_revision "$active" || true)
-    required_revision=$release_revision
-    revision=$source_revision
+    previous=$(readlink -e -- "$shell_deploy/previous" || true)
+    candidates=("$prepared" "$active" "$previous")
+    if [[ "$mode" == --noconfirm ]]; then
+        candidates=("$active" "$prepared" "$previous")
+    fi
+    for candidate in "${candidates[@]}"; do
+        shell_ready "$candidate" || continue
+        candidate_revision=$(shell_build_revision "$candidate") || continue
+        fallback=${fallback:-$candidate}
+        if [[ "$mode" == --apply-overrides ]] ||
+            shell_matches_release "$candidate" "$repo" "$release_tag" "$release_revision" "$candidate_revision"; then
+            cached=$candidate
+            break
+        fi
+    done
 
-    if ! git -C "$repo" merge-base --is-ancestor "$release_revision" "$source_revision"; then
-        printf 'Waiting for %s to reach %s.\n' "$release_tag" "$source_name"
-        revision=""
-        required_revision=""
+    if [[ "$mode" == --apply-overrides ]]; then
+        if [[ -z "$cached" ]]; then
+            printf 'Install Caelestia before applying shell overrides.\n' >&2
+            exit 1
+        fi
+        base=$cached
+        if [[ -f "$cached/.base-build" ]]; then
+            base="$shell_deploy/releases/$(<"$cached/.base-build")"
+        fi
+        if ! shell_ready "$base"; then
+            printf 'The original build for these overrides is unavailable.\n' >&2
+            exit 1
+        fi
+    elif [[ -n "$cached" ]]; then
+        upstream_release="$release_tag $release_revision"
+        if [[ "$mode" == --noconfirm ]]; then
+            if [[ ! -f "$cached/.upstream-release" ]]; then
+                printf '%s\n' "$upstream_release" > "$cached/.upstream-release"
+            fi
+            flock -u "$publish_lock"
+            run_official_update
+            if [[ "$cached" == "$active" || "$cached" == "$previous" ]]; then
+                printf 'Release %s has already been installed.\n' "$release_tag"
+                return
+            fi
+            flock "$publish_lock"
+        fi
+    elif [[ "$mode" == --rebuild && -n "$fallback" ]]; then
+        cached=$fallback
+    elif [[ -z "$mode" ]]; then
+        printf 'Use Update → Caelestia to synchronize and install %s.\n' "$release_tag"
+        return
+    else
+        flock -u "$publish_lock"
+        git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
+        revision=$(git -C "$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
+        flock "$publish_lock"
+        if [[ "$mode" == --noconfirm ]]; then
+            daily_revision=$revision
+            upstream_release="$release_tag $release_revision"
+        elif git -C "$repo" merge-base --is-ancestor "$release_revision" "$revision"; then
+            upstream_release="$release_tag $release_revision"
+            printf 'Preparing origin/%s at %s for %s.\n' "$branch" "$revision" "$release_tag"
+        else
+            printf 'Waiting for %s to reach origin/%s.\n' "$release_tag" "$branch"
+            cached=$fallback
+            if [[ -z "$cached" ]]; then
+                if [[ "$mode" == --setup || "$mode" == --rebuild ]]; then
+                    exit 1
+                fi
+                return
+            fi
+        fi
     fi
-    if [[ -n "$prepared_revision" ]] &&
-        git -C "$repo" merge-base --is-ancestor "$prepared_revision" "$source_revision" &&
-        git -C "$repo" merge-base --is-ancestor "${required_revision:-$prepared_revision}" "$prepared_revision"; then
-        cached=$prepared
-        variant=prepared
-        revision=$prepared_revision
-    elif [[ -n "$active_revision" ]] &&
-        git -C "$repo" merge-base --is-ancestor "$active_revision" "$source_revision" &&
-        git -C "$repo" merge-base --is-ancestor "${required_revision:-$active_revision}" "$active_revision"; then
-        cached=$active
-        variant=active
-        revision=$active_revision
-    fi
-    if [[ -n "$cached" && "$mode" != --rebuild ]]; then
+    if [[ -n "$cached" && "$mode" != --apply-overrides && "$mode" != --rebuild ]]; then
+        package_state=$(shell_package_state) || exit 1
         if ! validate_prepared_shell "$cached" "$package_state" &&
             ! recheck_shell_startup "$cached" "$package_state"; then
             printf 'Could not validate the existing build. Run caelestia-shell-update --rebuild to rebuild it.\n' >&2
             exit 1
         fi
-        if [[ -n "$required_revision" ]]; then
-            printf 'The %s shell already includes %s.\n' "$variant" "$release_tag"
-        fi
-        if [[ "$variant" == prepared ]]; then
-            show_prepared_shell "$cached" "$mode"
+        if [[ -n "$upstream_release" ]]; then
+            if [[ ! -f "$cached/.upstream-release" ]]; then
+                printf '%s\n' "$upstream_release" > "$cached/.upstream-release"
+            fi
+            printf 'A shell build already exists for %s.\n' "$release_tag"
+            if [[ "$cached" != "$active" ]]; then
+                publish_shell "$cached" "$mode"
+                if [[ "$mode" == --noconfirm ]]; then
+                    flock -u "$publish_lock"
+                    activate_shell_update "$cached"
+                fi
+            fi
         fi
         return
     fi
-    if [[ -z "$revision" ]]; then
-        if [[ "$mode" == --setup || "$mode" == --rebuild ]]; then
-            printf 'No fork build is available for this operation yet.\n' >&2
-            exit 1
+    if [[ -n "$cached" ]]; then
+        revision=$(shell_build_revision "$cached")
+        if [[ -z "$upstream_release" && -f "$cached/.upstream-release" ]]; then
+            upstream_release=$(<"$cached/.upstream-release")
         fi
-        return
     fi
     flock -u "$publish_lock"
 
     scratch=$(mktemp -d)
-    release=$(mktemp -d "$shell_deploy/releases/${revision:0:12}.XXXXXXXX")
     cleanup() {
         if [[ -f "$scratch/source/.git" ]]; then
-            git -C "$repo" worktree remove --force "$scratch/source"
+            git -C "$repo" worktree remove --force "$scratch/source" || true
         fi
         rm -rf -- "$scratch"
-        if [[ "$installed" == false ]]; then
-            rm -rf -- "$release"
-        fi
+        [[ -z "$new_base" ]] || rm -rf -- "$new_base"
+        [[ -z "$new_overlay" ]] || rm -rf -- "$new_overlay"
     }
     trap cleanup EXIT
 
-    git -C "$repo" worktree add --detach "$scratch/source" "$revision"
-    cmake -S "$scratch/source" -B "$scratch/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$release" -DINSTALL_QSCONFDIR=. \
-        -DINSTALL_QMLDIR=build/qml -DINSTALL_LIBDIR=build/lib
-    cmake --build "$scratch/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
-    cmake --install "$scratch/build"
-    if ! shell_ready "$release"; then
+    if [[ -n "$daily_revision" ]]; then
+        git -C "$repo" worktree add --detach "$scratch/source" "$daily_revision"
+        merge_official_main "$scratch/source" "$release_revision" "$release_tag"
+        revision=$(git -C "$scratch/source" rev-parse --verify HEAD)
+        run_official_update
+    fi
+    package_state=$(shell_package_state) || exit 1
+
+    if [[ -n "$daily_revision" && "$revision" == "$(shell_build_revision "$active" || true)" ]]; then
+        flock "$publish_lock"
+        if [[ $(readlink -e -- "$shell_config") == "$active" ]] &&
+            { validate_prepared_shell "$active" "$package_state" || recheck_shell_startup "$active" "$package_state"; }; then
+            publish_daily "$daily_revision" "$revision"
+            printf '%s\n' "$upstream_release" > "$active/.upstream-release"
+            printf 'The active shell already uses %s.\n' "$revision"
+            return
+        fi
+        flock -u "$publish_lock"
+    fi
+
+    if [[ -z "$base" ]]; then
+        if [[ -n "$upstream_release" ]]; then
+            version_option=(-DVERSION="${upstream_release%% *}")
+        fi
+        new_base=$(mktemp -d "$shell_deploy/releases/${revision:0:12}.XXXXXXXX")
+        base=$new_base
+        if [[ ! -f "$scratch/source/.git" ]]; then
+            git -C "$repo" worktree add --detach "$scratch/source" "$revision"
+        fi
+        cmake -S "$scratch/source" -B "$scratch/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$base" -DINSTALL_QSCONFDIR=. \
+            -DINSTALL_QMLDIR=build/qml -DINSTALL_LIBDIR=build/lib "${version_option[@]}"
+        cmake --build "$scratch/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+        cmake --install "$scratch/build"
+        printf '%s\n' "$revision" > "$base/.revision"
+    fi
+    if ! shell_ready "$base"; then
         printf 'The prepared shell is missing its native modules.\n' >&2
         exit 1
     fi
 
-    check_shell_startup "$release" "$scratch/startup.log" || exit 1
+    release=$base
+    if [[ -d "$shell_overrides" ]]; then
+        (
+            cd -- "$shell_overrides"
+            find . -type f \( -path './shell.qml' -o \( \
+                \( -path './components/*' -o -path './modules/*' -o -path './services/*' -o -path './daemons/*' -o -path './utils/*' \) \
+                \( -name '*.qml' -o -name '*.js' -o -name '*.mjs' \) \) \) -print0
+        ) > "$scratch/overrides"
+        mapfile -d '' -t overrides < "$scratch/overrides"
+    fi
+    if (( ${#overrides[@]} )); then
+        new_overlay=$(mktemp -d "$shell_deploy/releases/${revision:0:12}.overrides.XXXXXXXX")
+        release=$new_overlay
+        cp -a --reflink=auto -- "$base/." "$release"
+        (cd -- "$shell_overrides" && cp --parents -- "${overrides[@]}" "$release")
+        printf '%s\n' "${base##*/}" > "$release/.base-build"
+    elif [[ "$mode" == --apply-overrides && "$base" == "$cached" ]]; then
+        printf 'No override files in %s.\n' "$shell_overrides"
+        return
+    fi
 
-    touch -- "$release/.startup-checked"
-    printf '%s\n' "$revision" > "$release/.revision"
-    printf '%s\n' "$package_state" > "$release/.packages"
     flock "$publish_lock"
-    validate_prepared_shell "$release" || exit 1
-    if [[ -n "$previous_local_revision" ]]; then
-        if git -C "$repo" worktree list --porcelain | grep -Fx "branch $local_ref" >/dev/null; then
-            printf 'Close the local launcher checkout before preparing the update.\n' >&2
-            exit 1
-        fi
-        git -C "$repo" update-ref -m "prepare Caelestia $release_tag" "$local_ref" "$revision" "$previous_local_revision"
+    recheck_shell_startup "$release" "$package_state" || exit 1
+    if [[ -n "$upstream_release" && ! -f "$release/.upstream-release" ]]; then
+        printf '%s\n' "$upstream_release" > "$release/.upstream-release"
     fi
-    if ! point_shell_link "$release" "$shell_deploy/prepared"; then
-        if [[ -n "$previous_local_revision" ]]; then
-            git -C "$repo" update-ref -m "restore local launcher after staging failure" "$local_ref" "$previous_local_revision" "$revision"
-        fi
-        exit 1
+    if [[ -n "$daily_revision" ]]; then
+        publish_daily "$daily_revision" "$revision"
     fi
-    installed=true
-    show_prepared_shell "$release" "$mode"
+    publish_shell "$release" "$mode" || exit 1
+    new_base=""
+    new_overlay=""
+    if [[ "$mode" == --noconfirm ]]; then
+        flock -u "$publish_lock"
+        activate_shell_update "$release"
+    fi
 )
 
 start_shell() (

@@ -9,13 +9,18 @@ mkdir -p -- "$shell_deploy"
 exec {activation_lock}>"$shell_deploy/activation.lock"
 flock "$activation_lock"
 active=$(readlink -e -- "$shell_config" || true)
-case "${1:-}" in
+mode=${1:-}
+case "$mode" in
     --start) target=$active ;;
     --rollback) target=$(readlink -e -- "$shell_deploy/previous" || true) ;;
-    "")
+    ""|--activate)
         target=$active
-        if [[ -L "$shell_deploy/prepared" ]]; then
+        if [[ -L "$shell_deploy/prepared" || "$mode" == --activate ]]; then
             target=$(readlink -e -- "$shell_deploy/prepared" || true)
+            if [[ "$mode" == --activate && ( -z "$target" || "$target" != "${2:-}" ) ]]; then
+                printf 'The expected Caelestia build is no longer staged.\n' >&2
+                exit 1
+            fi
             if ! reason=$(validate_prepared_shell "$target" 2>&1); then
                 message="$reason Run Update → Caelestia to prepare it again."
                 printf '%s\n' "$message" >&2
@@ -60,7 +65,9 @@ elif point_shell_link "$target" "$shell_config" && launch "$target"; then
     fi
     consume_prepared
 else
-    consume_prepared
+    if [[ "$mode" != --activate ]]; then
+        consume_prepared
+    fi
     if shell_ready "$active"; then
         if [[ "$shell_config" -ef "$target" ]]; then
             /usr/bin/caelestia shell -k

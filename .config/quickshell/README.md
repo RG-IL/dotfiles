@@ -1,36 +1,15 @@
-# Shell setup
+# Caelestia Shell
 
-## Daily fork
+## Edit your launcher
 
-`~/Projects/caelestia-shell` fetches `RG-IL/shell:daily`. Your upstream sync
-automation is responsible for updating that branch. The Quickshell config
-link points to the active build. Each build
-contains matching shell files and native QML modules.
+- Edit `~/.config/caelestia/menu/menu.jsonc` to add, change, or hide menu entries. The menu reloads it on save. Use `"enabled": false` to hide a built-in entry. Put executable menu helpers in `~/.config/caelestia/menu/bin/`.
+- Edit the `launcher` section of `~/.config/caelestia/shell.json` for preferences such as the default view, prefixes, and hidden apps.
+- For QML or JavaScript changes, copy the file you want to edit from `~/.config/quickshell/caelestia/` to `~/.config/caelestia/shell-overrides/`, keeping its relative path. Run `caelestia-shell-update --apply-overrides` to test and prepare the changes against the installed native modules. Delete an override file and run the same command to restore the bundled file. The updater also applies these overrides to new builds.
 
-`setup.sh` clones `daily`, prepares the first build, and sets the startup link.
-On an existing installation, preparing a build leaves the startup link in place.
+## Update and restart
 
-- `caelestia-shell-update` checks the latest official stable release and
-  waits for its commit to reach `origin/daily`. It builds the fork revision
-  in a separate directory once the release is available. If the active or
-  prepared build already includes that release, it reuses the existing build.
-- A local `local/stable-launcher` branch takes precedence on machines that
-  have it. When upstream publishes a new stable release, the updater applies
-  the existing launcher changes directly to that release, builds it, and
-  checks startup. It advances the local branch after validation. If the
-  launcher changes conflict or validation fails, the current build stays active.
-- **Update → Caelestia** also runs the official
-  `caelestia update --noconfirm` for packages and Caelestia dotfiles, then
-  prepares a local build. The full shell must start and answer IPC in an
-  isolated Wayland session before the build is staged. This check uses
-  `labwc` and `bubblewrap` with a temporary configuration.
-- When installed packages change, the updater repeats the startup check on
-  the existing build for that release. Run `caelestia-shell-update --rebuild`
-  if that build needs recompilation.
-- Review the output and press Ctrl+Super+Alt+R or run `caelestia-shell-pr` to
-  activate and restart. Run `caelestia-shell-pr --rollback` to return to the
-  previous build. System package changes apply independently and may require
-  sudo authentication.
+Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia** runs `caelestia update --noconfirm` for packages and dotfiles. It syncs the fork only when Caelestia publishes a new stable release.
 
-The empty `~/.config/caelestia/menu/menu.jsonc` lets the fork supply the menu and
-actions.
+On a new stable release, the updater checks that official `main` contains the release and trial-merges that `main` commit into the fork's `daily`. If there are conflicts, it lists the files and sends a desktop notification. A clean merge is built and tested in an isolated Wayland session before the updater pushes it and activates the shell. Each build records the fork commit and the release that triggered it.
+
+Fresh installs build from `setup.sh`. Press **Ctrl+Super+Alt+R** to activate manually prepared builds such as local QML edits. Run `caelestia-shell-pr --rollback` to return to the previous build. If a system package upgrade breaks the shell, `caelestia-shell-update --rebuild` prepares a repair for manual activation.

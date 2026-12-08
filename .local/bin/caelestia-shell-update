@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a stable Caelestia release with the custom launcher.
+# Sync and activate the fork when an official stable release arrives.
 set -euo pipefail
 
 script_dir=$(dirname -- "$(realpath -e -- "$0")")
@@ -24,14 +24,13 @@ run_official_update() (
     official_cli=$(command -v caelestia)
     hook_bin=$(mktemp -d)
     trap 'rm -rf -- "$hook_bin"' EXIT
-    # Keep the running shell available while the user reviews the update.
+    # The updater restarts Caelestia after the new fork build passes validation.
     cat > "$hook_bin/caelestia" <<'EOF'
 #!/usr/bin/env bash
 if [[ ${1:-} == shell ]]; then
     for arg in "${@:2}"; do
         case "$arg" in
             -r|--restart)
-                printf 'Restart Caelestia manually when ready.\n'
                 exit 0
                 ;;
         esac
@@ -43,67 +42,82 @@ EOF
     PATH="$hook_bin:$PATH" CAELESTIA_OFFICIAL_CLI="$official_cli" "$official_cli" update --noconfirm
 )
 
-port_launcher_release() {
-    local current=$1 release=$2 tag=$3 parents port base extra merged
-    parents=$(git -C "$repo" rev-list --parents -n 1 "$current") || return 1
-    read -r port base extra <<< "$parents"
-    if [[ -z "$base" || -n "$extra" ]] || ! git -C "$repo" merge-base --is-ancestor "$base" "$release"; then
-        printf 'Could not identify a previous release for the local launcher.\n' >&2
+merge_official_main() {
+    local checkout=$1 release=$2 tag=$3 main conflicts
+    git -C "$checkout" fetch --no-tags "$upstream" refs/heads/main
+    main=$(git -C "$checkout" rev-parse --verify 'FETCH_HEAD^{commit}')
+    if ! git -C "$checkout" merge-base --is-ancestor "$release" "$main"; then
+        printf 'Official main does not contain %s yet. Try again after it reaches main.\n' "$tag" >&2
         return 1
     fi
 
-    printf 'Applying the local launcher changes to %s.\n' "$tag" >&2
-    if ! merged=$(git -C "$repo" merge-tree --write-tree --merge-base="$base" "$release" "$port"); then
-        printf 'Could not apply the launcher changes to %s.\n%s\n' "$tag" "$merged" >&2
+    printf 'Checking the merge of official main at %s into %s for %s.\n' "$main" "$branch" "$tag"
+    if ! git -C "$checkout" -c rerere.enabled=false -c commit.gpgsign=false merge --no-edit \
+        -m "Merge upstream Caelestia Shell for $tag" "$main"; then
+        conflicts=$(git -C "$checkout" diff --name-only --diff-filter=U)
+        if [[ -n "$conflicts" ]]; then
+            printf 'Caelestia %s has merge conflicts in these files:\n%s\n' "$tag" "$conflicts" >&2
+            if command -v notify-send >/dev/null; then
+                notify-send -a Caelestia "Caelestia $tag merge conflicts" "$conflicts" || true
+            fi
+        else
+            printf 'Could not merge official main into %s for %s.\n' "$branch" "$tag" >&2
+        fi
         return 1
     fi
-    git -C "$repo" -c commit.gpgsign=false commit-tree "${merged%%$'\n'*}" -p "$release" \
-        -m "launcher: port the local launcher to Caelestia $tag"
+}
+
+publish_daily() {
+    local original=$1 merged=$2 remote_ref
+    if [[ "$original" == "$merged" ]]; then
+        return
+    fi
+
+    remote_ref=$(git -C "$repo" ls-remote --exit-code origin "refs/heads/$branch")
+    if [[ ${remote_ref%%[[:space:]]*} != "$original" ]]; then
+        printf 'origin/%s advanced during the build. Run the updater again.\n' "$branch" >&2
+        return 1
+    fi
+    GIT_TERMINAL_PROMPT=0 git -C "$repo" push --no-follow-tags origin "$merged:refs/heads/$branch"
+    git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
+    git -C "$repo" merge-base --is-ancestor "$merged" 'FETCH_HEAD^{commit}'
+    if [[ $(git -C "$repo" branch --show-current) == "$branch" &&
+        -z $(git -C "$repo" status --porcelain) ]] &&
+        git -C "$repo" merge-base --is-ancestor HEAD "$merged"; then
+        git -C "$repo" merge --ff-only "$merged" ||
+            printf 'Run git pull in %s to update the local %s checkout.\n' "$repo" "$branch"
+    fi
 }
 
 mode=${1:-}
 case "$mode" in
-    --setup)
-        if [[ ! -e "$repo" && ! -L "$repo" ]]; then
-            clone_shell
-        fi
-        ;;
-    ""|--noconfirm|--rebuild) ;;
+    ""|--setup|--noconfirm|--rebuild|--apply-overrides) ;;
     *)
-        printf 'Usage: %s [--setup | --noconfirm | --rebuild]\n' "${0##*/}" >&2
+        printf 'Usage: %s [--setup | --noconfirm | --rebuild | --apply-overrides]\n' "${0##*/}" >&2
         exit 2
         ;;
 esac
 
-if ! command -v bwrap >/dev/null || ! command -v labwc >/dev/null; then
-    printf 'Install bubblewrap and labwc to test Caelestia startup before staging updates.\n' >&2
-    exit 1
-fi
-
-if [[ ! -e "$repo/.git" ]] ||
-    [[ $(git -C "$repo" config --get remote.origin.url) != "$remote" ||
-        $(git -C "$repo" branch --show-current) != "$branch" ]]; then
-    printf 'Expected %s from %s at %s.\n' "$branch" "$remote" "$repo" >&2
-    exit 1
-fi
-
-git_dir=$(git -C "$repo" rev-parse --absolute-git-dir)
-exec {update_lock_fd}>"$git_dir/caelestia-update.lock"
+mkdir -p -- "$shell_deploy"
+exec {update_lock_fd}>"$shell_deploy/update.lock"
 if ! flock -n "$update_lock_fd"; then
     printf 'A Caelestia build or update is already running.\n' >&2
     exit 1
 fi
 
-local_release_ref=refs/heads/local/stable-launcher
-previous_local_revision=""
-if git -C "$repo" show-ref --verify --quiet "$local_release_ref"; then
-    source_revision=$(git -C "$repo" rev-parse --verify "$local_release_ref^{commit}")
-    source_name=local/stable-launcher
-else
-    source_name="origin/$branch"
-    git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
-    source_revision=$(git -C "$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
+if [[ "$mode" == --apply-overrides ]]; then
+    prepare_shell "$repo" "$branch" '' '' "$mode"
+    exit
 fi
+
+if [[ "$mode" == --setup && ! -e "$repo" && ! -L "$repo" ]]; then
+    clone_shell
+fi
+if [[ ! -e "$repo/.git" || $(git -C "$repo" config --get remote.origin.url) != "$remote" ]]; then
+    printf 'Expected a clone of %s at %s.\n' "$remote" "$repo" >&2
+    exit 1
+fi
+
 if ! release_tag=$(curl -fsSL --retry 2 --max-time 15 "$release_api" |
     jq -er 'select(.draft == false and .prerelease == false) | .tag_name | strings | select(length > 0)') ||
     ! git check-ref-format "refs/tags/$release_tag"; then
@@ -114,15 +128,4 @@ git -C "$repo" fetch --no-tags "$upstream" "refs/tags/$release_tag"
 release_revision=$(git -C "$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
 printf 'Latest stable Caelestia Shell release is %s.\n' "$release_tag"
 
-if [[ "$source_name" == local/stable-launcher ]] &&
-    ! git -C "$repo" merge-base --is-ancestor "$release_revision" "$source_revision"; then
-    previous_local_revision=$source_revision
-    source_revision=$(port_launcher_release "$previous_local_revision" "$release_revision" "$release_tag")
-fi
-
-if [[ "$mode" == --noconfirm ]]; then
-    run_official_update
-fi
-
-prepare_shell "$repo" "$source_revision" "$release_revision" "$release_tag" "$mode" "$source_name" \
-    "$local_release_ref" "$previous_local_revision"
+prepare_shell "$repo" "$branch" "$release_tag" "$release_revision" "$mode"
