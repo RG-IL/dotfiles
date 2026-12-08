@@ -1,6 +1,18 @@
 # Raphael's dotfiles
 
-Personal Arch Linux and Hyprland configuration. The [Caelestia Shell setup guide](.config/quickshell/README.md) covers shell customization and updates.
+Personal Arch Linux and Hyprland configuration.
+
+## Custom Caelestia launcher
+
+My launcher changes and bundled menu live on the [`daily` branch of my Caelestia Shell fork](https://github.com/RG-IL/shell/tree/daily). These dotfiles set the default view, hold my personal menu overrides, and install the fork through [`setup.sh`](setup.sh).
+
+- A searchable system menu with nested sections for apps, capture tools, appearance, settings, updates, and power actions.
+- Searchable clipboard history with image previews and pinned entries.
+- Searchable emoji, kaomoji, and symbol pickers with recently used items.
+
+The system menu opens by default in this setup. Type `>` to switch to launcher actions. Edit [the personal menu file](.config/caelestia/menu/menu.jsonc) to add commands or override bundled entries.
+
+**Update → Caelestia** checks for a new official stable release before syncing upstream into `daily`. The [shell setup guide](.config/quickshell/README.md) explains customization, conflict checks, activation, and rollback. The launcher is distributed under [the fork's GPLv3 license](https://github.com/RG-IL/shell/blob/daily/LICENSE).
 
 ## Caelestia Codex dashboard
 
