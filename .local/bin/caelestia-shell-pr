@@ -1,9 +1,60 @@
 #!/usr/bin/env bash
-# Restart Caelestia from the daily fork with its build paths.
+# Start the active shell or activate a prepared build on request.
 set -euo pipefail
 
-repo="$HOME/Projects/caelestia-shell"
+script_dir=$(dirname -- "$(realpath -e -- "$0")")
+source "$script_dir/caelestia-shell-deployment.bash"
 
-export QML2_IMPORT_PATH="$repo/build/qml"
-export CAELESTIA_LIB_DIR="$repo/build/lib"
-exec /usr/bin/caelestia shell -r -d
+mkdir -p -- "$shell_deploy"
+exec {activation_lock}>"$shell_deploy/activation.lock"
+flock "$activation_lock"
+active=$(readlink -e -- "$shell_config" || true)
+case "${1:-}" in
+    --start) target=$active ;;
+    --rollback) target=$(readlink -e -- "$shell_deploy/previous" || true) ;;
+    "") target=$(readlink -e -- "$shell_deploy/prepared" || printf '%s' "$active") ;;
+    *) printf 'Usage: %s [--start | --rollback]\n' "${0##*/}" >&2; exit 2 ;;
+esac
+
+if ! shell_ready "$target" || [[ ! -L "$shell_config" ]]; then
+    printf 'The requested Caelestia build is unavailable.\n' >&2
+    exit 1
+fi
+
+launch() (
+    exec {activation_lock}>&-
+    start_shell "$1"
+)
+
+consume_prepared() {
+    if [[ $(readlink -e -- "$shell_deploy/prepared" || true) == "$target" ]]; then
+        rm -- "$shell_deploy/prepared"
+    fi
+}
+
+if [[ "${1:-}" == --start ]]; then
+    launch "$target"
+    exit
+fi
+
+/usr/bin/caelestia shell -k
+if [[ "$target" == "$active" ]]; then
+    launch "$target"
+    consume_prepared
+elif point_shell_link "$target" "$shell_config" && launch "$target"; then
+    if shell_ready "$active"; then
+        point_shell_link "$active" "$shell_deploy/previous"
+    fi
+    consume_prepared
+else
+    consume_prepared
+    if shell_ready "$active"; then
+        if [[ "$shell_config" -ef "$target" ]]; then
+            /usr/bin/caelestia shell -k
+        fi
+        printf 'The prepared shell failed to start. Starting the previous build.\n' >&2
+        point_shell_link "$active" "$shell_config"
+        launch "$active"
+    fi
+    exit 1
+fi

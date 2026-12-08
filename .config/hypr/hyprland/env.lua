@@ -26,10 +26,10 @@ hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 
--- Daily driver shell: ~/.config/quickshell/caelestia is a symlink to the
--- daily fork checkout. `caelestia shell` loads the native modules from its build.
-hl.env("QML2_IMPORT_PATH", os.getenv("HOME") .. "/Projects/caelestia-shell/build/qml")
-hl.env("CAELESTIA_LIB_DIR", os.getenv("HOME") .. "/Projects/caelestia-shell/build/lib")
+-- Resolve the active shell's modules for direct caelestia CLI invocations.
+local shellConfig = (os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/quickshell/caelestia"
+hl.env("QML2_IMPORT_PATH", shellConfig .. "/build/qml")
+hl.env("CAELESTIA_LIB_DIR", shellConfig .. "/build/lib")
 
 -- Others
 hl.env("_JAVA_AWT_WM_NONREPARENTING", "1")

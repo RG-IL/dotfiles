@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build the daily fork for setup, or update and restart it.
+# Build the daily fork for setup or update it for a manual restart.
 set -euo pipefail
 
 script_dir=$(dirname -- "$(realpath -e -- "$0")")
+source "$script_dir/caelestia-shell-deployment.bash"
 repo="$HOME/Projects/caelestia-shell"
 remote=https://github.com/RG-IL/shell.git
 upstream=https://github.com/caelestia-dots/shell.git
@@ -23,14 +24,14 @@ run_official_update() (
     official_cli=$(command -v caelestia)
     hook_bin=$(mktemp -d)
     trap 'rm -rf -- "$hook_bin"' EXIT
-    # Defer the official post-update shell restart until the fork has been rebuilt.
+    # Keep the running shell available while the user reviews the update.
     cat > "$hook_bin/caelestia" <<'EOF'
 #!/usr/bin/env bash
 if [[ ${1:-} == shell ]]; then
     for arg in "${@:2}"; do
         case "$arg" in
             -r|--restart)
-                printf 'Caelestia will restart after the fork build.\n'
+                printf 'Restart Caelestia manually when ready.\n'
                 exit 0
                 ;;
         esac
@@ -151,26 +152,15 @@ if [[ "$mode" != --setup ]]; then
     if [[ "$mode" == --noconfirm ]]; then
         run_official_update
     fi
-    git -C "$repo" merge --ff-only "$update_revision"
-fi
-
-if [[ -f "$repo/build/CMakeCache.txt" ]]; then
-    cmake -S "$repo" -B "$repo/build"
 else
-    cmake -S "$repo" -B "$repo/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+    update_revision=$(git -C "$repo" rev-parse HEAD)
 fi
-cmake --build "$repo/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 
-if [[ "$mode" == --setup ]]; then
-    config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
-    config_link="$config_dir/caelestia"
-    mkdir -p -- "$config_dir"
-    if [[ ! -L "$config_link" || ! "$config_link" -ef "$repo" ]]; then
-        ln -sT -- "$repo" "$config_link"
+prepare_shell "$repo" "$update_revision"
+if [[ -L "$shell_deploy/prepared" ]]; then
+    if [[ "$mode" == --setup && ! -e "$shell_config" && ! -L "$shell_config" ]]; then
+        point_shell_link "$(readlink -e -- "$shell_deploy/prepared")" "$shell_config"
+    else
+        printf '\nShell build prepared. Activate and restart when ready.\n  %q\n' "$HOME/.local/bin/caelestia-shell-pr"
     fi
-else
-    (
-        exec {update_lock_fd}>&-
-        "$HOME/.local/bin/caelestia-shell-pr"
-    )
 fi

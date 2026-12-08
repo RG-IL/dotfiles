@@ -80,13 +80,13 @@ create_bind(vars.kbSwitchLayout, hl.dsp.exec_cmd("hyprctl switchxkblayout all ne
 
 -- Restore lock
 create_bind(vars.kbRestoreLock, function()
-    hl.dispatch(hl.dsp.exec_cmd("caelestia shell -d"))
+    hl.dispatch(hl.dsp.exec_cmd("\"$HOME/.local/bin/caelestia-shell-pr\" --start"))
     hl.dispatch(hl.dsp.global("caelestia:lock"))
 end, locked)
 
 -- Kill/restart
 create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd("caelestia shell -k"), release)
-create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd("caelestia shell -r -d"), release)
+create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd("\"$HOME/.local/bin/caelestia-shell-pr\""), release)
 
 for i = 1, 10 do
     local key = i % 10 -- 10 maps to key 0

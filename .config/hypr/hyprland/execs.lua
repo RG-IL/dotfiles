@@ -40,7 +40,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("ghostty --initial-window=false")
 
     -- Start shell
-    hl.exec_cmd("caelestia shell -d")
+    hl.exec_cmd("\"$HOME/.local/bin/caelestia-shell-pr\" --start")
 end)
 
 -- Resizer listeners
