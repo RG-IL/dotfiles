@@ -22,12 +22,69 @@ shell_ready() {
         -x "$1/build/lib/version" ]]
 }
 
+check_shell_startup() {
+    local release=$1 log=$2
+    printf 'Testing full Caelestia startup in an isolated Wayland session.\n'
+
+    # Give the test its own display, home directory, and runtime services.
+    if ! timeout -k 2 20 bwrap --unshare-all --die-with-parent --new-session --clearenv \
+        --ro-bind / / --tmpfs "$HOME" --tmpfs /run --tmpfs /tmp --dev /dev --proc /proc \
+        --ro-bind "$release" /run/caelestia-test/shell --chdir /tmp \
+        --setenv HOME "$HOME" --setenv PATH /usr/bin \
+        --setenv XDG_RUNTIME_DIR /run/caelestia-test/runtime \
+        --setenv XDG_CONFIG_HOME /tmp/config --setenv XDG_CONFIG_DIRS /tmp/config \
+        --setenv XDG_DATA_HOME /tmp/data \
+        --setenv XDG_STATE_HOME /tmp/state --setenv XDG_CACHE_HOME /tmp/cache \
+        --setenv DBUS_SESSION_BUS_ADDRESS unix:path=/run/no-session-bus \
+        --setenv DBUS_SYSTEM_BUS_ADDRESS unix:path=/run/no-system-bus \
+        --setenv WLR_BACKENDS headless --setenv WLR_RENDERER pixman --setenv WLR_HEADLESS_OUTPUTS 1 \
+        --setenv QT_QPA_PLATFORM wayland --setenv QT_QUICK_BACKEND software \
+        --setenv QML_IMPORT_PATH /run/caelestia-test/shell/build/qml \
+        --setenv QML2_IMPORT_PATH /run/caelestia-test/shell/build/qml \
+        --setenv CAELESTIA_LIB_DIR /run/caelestia-test/shell/build/lib \
+        bash -eu -s > "$log" 2>&1 <<'EOF'
+mkdir -m 700 -- "$XDG_RUNTIME_DIR"
+mkdir /tmp/labwc
+printf '<labwc_config><core><xwayland>no</xwayland></core></labwc_config>\n' > /tmp/labwc/rc.xml
+labwc -C /tmp/labwc &
+compositor=$!
+until [[ -n "${WAYLAND_DISPLAY:-}" ]]; do
+    kill -0 "$compositor"
+    for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
+        if [[ -S "$socket" ]]; then
+            export WAYLAND_DISPLAY="${socket##*/}"
+            break
+        fi
+    done
+    sleep 0.1
+done
+
+config=/run/caelestia-test/shell/shell.qml
+qs -p "$config" &
+shell_pid=$!
+while kill -0 "$compositor" && kill -0 "$shell_pid"; do
+    if timeout -k 1 1 qs -p "$config" ipc show > /tmp/ipc 2>/dev/null &&
+        grep -qx 'target drawers' /tmp/ipc; then
+        exit 0
+    fi
+    sleep 0.1
+done
+exit 1
+EOF
+    then
+        printf 'The candidate shell failed its isolated startup check.\n' >&2
+        cat -- "$log" >&2
+        return 1
+    fi
+    printf 'Full shell startup check passed.\n'
+}
+
 prepare_shell() (
     local repo=$1 revision=$2 package_state prepared active scratch release installed=false
     mkdir -p -- "$shell_deploy/releases"
     package_state=$(LC_ALL=C pacman -Q | sha256sum)
     prepared=$(readlink -e -- "$shell_deploy/prepared" || true)
-    if shell_ready "$prepared" &&
+    if shell_ready "$prepared" && [[ -f "$prepared/.startup-checked" ]] &&
         [[ $(cat -- "$prepared/.revision") == "$revision" &&
             $(cat -- "$prepared/.packages") == "$package_state" ]]; then
         printf 'The prepared shell is current.\n'
@@ -65,29 +122,9 @@ prepare_shell() (
         exit 1
     fi
 
-    # Load the installed QML plugins in isolation before offering this build.
-    mkdir -m 700 -- "$scratch/runtime"
-    cat > "$scratch/probe.qml" <<'EOF'
-import QtQuick
-import Quickshell
-import Caelestia.Config
-import Caelestia.State
+    check_shell_startup "$release" "$scratch/startup.log" || exit 1
 
-ShellRoot {
-    Timer {
-        interval: 10
-        running: true
-        onTriggered: Qt.exit(GlobalConfig.launcher && PersistentState ? 0 : 1)
-    }
-}
-EOF
-    env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u DBUS_SESSION_BUS_ADDRESS \
-        QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$scratch/runtime" \
-        XDG_CONFIG_HOME="$scratch/config" XDG_STATE_HOME="$scratch/state" \
-        XDG_CACHE_HOME="$scratch/cache" XDG_DATA_HOME="$scratch/data" \
-        QML_IMPORT_PATH="$release/build/qml" QML2_IMPORT_PATH="$release/build/qml" \
-        CAELESTIA_LIB_DIR="$release/build/lib" timeout 10 qs -p "$scratch/probe.qml"
-
+    touch -- "$release/.startup-checked"
     printf '%s\n' "$revision" > "$release/.revision"
     printf '%s\n' "$package_state" > "$release/.packages"
     exec {publish_lock}>"$shell_deploy/activation.lock"

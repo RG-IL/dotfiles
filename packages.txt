@@ -8,6 +8,7 @@ bluetui
 bluez
 bluez-utils
 btop
+bubblewrap
 clang
 cliphist
 cmake
@@ -29,6 +30,7 @@ hyprland
 hyprpicker
 jq
 keyd
+labwc
 lazygit
 libva-utils
 linux

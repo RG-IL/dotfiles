@@ -107,6 +107,11 @@ case "$mode" in
         ;;
 esac
 
+if ! command -v bwrap >/dev/null || ! command -v labwc >/dev/null; then
+    printf 'Install bubblewrap and labwc to test Caelestia startup before staging updates.\n' >&2
+    exit 1
+fi
+
 if [[ ! -e "$repo/.git" ]] ||
     [[ $(git -C "$repo" config --get remote.origin.url) != "$remote" ||
         $(git -C "$repo" branch --show-current) != "$branch" ]]; then
