@@ -1,1 +1,10 @@
-/home/raphael/Projects/caelestia-shell/assets/menu/bin/menu-launch
+#!/bin/bash
+# Keep existing menu-launch shortcuts pointed at the active deployment.
+set -euo pipefail
+
+helper="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia/assets/menu/bin/menu-launch"
+if [[ ! -x $helper || $helper -ef $0 ]]; then
+    printf 'Could not find the menu helper for the active Caelestia shell.\n' >&2
+    exit 1
+fi
+exec "$helper" "$@"
