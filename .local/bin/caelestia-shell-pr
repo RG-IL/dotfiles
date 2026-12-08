@@ -12,7 +12,20 @@ active=$(readlink -e -- "$shell_config" || true)
 case "${1:-}" in
     --start) target=$active ;;
     --rollback) target=$(readlink -e -- "$shell_deploy/previous" || true) ;;
-    "") target=$(readlink -e -- "$shell_deploy/prepared" || printf '%s' "$active") ;;
+    "")
+        target=$active
+        if [[ -L "$shell_deploy/prepared" ]]; then
+            target=$(readlink -e -- "$shell_deploy/prepared" || true)
+            if ! reason=$(validate_prepared_shell "$target" 2>&1); then
+                message="$reason Run Update → Caelestia to prepare it again."
+                printf '%s\n' "$message" >&2
+                if command -v notify-send >/dev/null; then
+                    notify-send -a Caelestia 'Caelestia update unavailable' "$message" || true
+                fi
+                exit 1
+            fi
+        fi
+        ;;
     *) printf 'Usage: %s [--start | --rollback]\n' "${0##*/}" >&2; exit 2 ;;
 esac
 

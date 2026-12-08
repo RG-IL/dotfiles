@@ -22,6 +22,26 @@ shell_ready() {
         -x "$1/build/lib/version" ]]
 }
 
+shell_package_state() (
+    set -o pipefail
+    LC_ALL=C pacman -Q | sha256sum
+)
+
+validate_prepared_shell() {
+    local release=$1 package_state=${2:-}
+    if ! shell_ready "$release" || [[ ! -s "$release/.revision" || ! -f "$release/.startup-checked" ]]; then
+        printf 'The prepared build is missing files or a successful startup check.\n' >&2
+        return 1
+    fi
+    if [[ -z "$package_state" ]]; then
+        package_state=$(shell_package_state) || return 1
+    fi
+    if [[ ! -f "$release/.packages" || $(cat -- "$release/.packages") != "$package_state" ]]; then
+        printf 'The installed packages changed after this build was prepared.\n' >&2
+        return 1
+    fi
+}
+
 check_shell_startup() {
     local release=$1 log=$2
     printf 'Testing full Caelestia startup in an isolated Wayland session.\n'
@@ -82,11 +102,10 @@ EOF
 prepare_shell() (
     local repo=$1 revision=$2 package_state prepared active scratch release installed=false
     mkdir -p -- "$shell_deploy/releases"
-    package_state=$(LC_ALL=C pacman -Q | sha256sum)
+    package_state=$(shell_package_state) || exit 1
     prepared=$(readlink -e -- "$shell_deploy/prepared" || true)
-    if shell_ready "$prepared" && [[ -f "$prepared/.startup-checked" ]] &&
-        [[ $(cat -- "$prepared/.revision") == "$revision" &&
-            $(cat -- "$prepared/.packages") == "$package_state" ]]; then
+    if validate_prepared_shell "$prepared" "$package_state" 2>/dev/null &&
+        [[ $(cat -- "$prepared/.revision") == "$revision" ]]; then
         printf 'The prepared shell is current.\n'
         return
     fi
@@ -129,6 +148,7 @@ prepare_shell() (
     printf '%s\n' "$package_state" > "$release/.packages"
     exec {publish_lock}>"$shell_deploy/activation.lock"
     flock "$publish_lock"
+    validate_prepared_shell "$release" || exit 1
     point_shell_link "$release" "$shell_deploy/prepared"
     installed=true
 )

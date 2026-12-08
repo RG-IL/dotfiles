@@ -162,9 +162,13 @@ else
 fi
 
 prepare_shell "$repo" "$update_revision"
-if [[ -L "$shell_deploy/prepared" ]]; then
+exec {publish_lock}>"$shell_deploy/activation.lock"
+flock "$publish_lock"
+prepared=$(readlink -e -- "$shell_deploy/prepared" || true)
+if [[ -n "$prepared" && -f "$prepared/.revision" && $(cat -- "$prepared/.revision") == "$update_revision" ]]; then
+    validate_prepared_shell "$prepared"
     if [[ "$mode" == --setup && ! -e "$shell_config" && ! -L "$shell_config" ]]; then
-        point_shell_link "$(readlink -e -- "$shell_deploy/prepared")" "$shell_config"
+        point_shell_link "$prepared" "$shell_config"
     else
         printf '\nShell build prepared. Activate and restart when ready.\n  %q\n' "$HOME/.local/bin/caelestia-shell-pr"
     fi
