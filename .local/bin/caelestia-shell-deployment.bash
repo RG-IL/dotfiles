@@ -8,17 +8,17 @@ point_shell_link() (
         printf 'Cannot replace %s because it is a directory or file.\n' "$link" >&2
         exit 1
     fi
-    mkdir -p -- "$(dirname -- "$link")"
-    staging=$(mktemp -d "$(dirname -- "$link")/.caelestia-link.XXXXXXXX")
+    mkdir -p -- "$(dirname -- "$link")" || exit 1
+    staging=$(mktemp -d "$(dirname -- "$link")/.caelestia-link.XXXXXXXX") || exit 1
     trap 'rm -rf -- "$staging"' EXIT
-    ln -s -- "$target" "$staging/link"
+    ln -s -- "$target" "$staging/link" || exit 1
     mv -Tf -- "$staging/link" "$link"
 )
 
 shell_ready() {
     [[ -n "$1" && -f "$1/shell.qml" &&
         -f "$1/build/qml/Caelestia/Config/qmldir" &&
-        -f "$1/build/qml/Caelestia/State/qmldir" &&
+        -f "$1/build/qml/Caelestia/Services/qmldir" &&
         -x "$1/build/lib/version" ]]
 }
 
@@ -27,10 +27,18 @@ shell_package_state() (
     LC_ALL=C pacman -Q | sha256sum
 )
 
+shell_build_revision() {
+    local release=$1 revision
+    [[ -n "$release" && -f "$release/.revision" ]] || return 1
+    revision=$(cat -- "$release/.revision") || return 1
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+    printf '%s\n' "$revision"
+}
+
 validate_prepared_shell() {
     local release=$1 package_state=${2:-}
     if ! shell_ready "$release" || [[ ! -s "$release/.revision" || ! -f "$release/.startup-checked" ]]; then
-        printf 'The prepared build is missing files or a successful startup check.\n' >&2
+        printf 'The shell build is missing files or a successful startup check.\n' >&2
         return 1
     fi
     if [[ -z "$package_state" ]]; then
@@ -99,23 +107,87 @@ EOF
     printf 'Full shell startup check passed.\n'
 }
 
+recheck_shell_startup() (
+    local release=$1 package_state=$2 scratch current_state
+    shell_ready "$release" || exit 1
+    scratch=$(mktemp -d "$release/.startup-check.XXXXXXXX") || exit 1
+    trap 'rm -rf -- "$scratch"' EXIT
+    check_shell_startup "$release" "$scratch/startup.log" || exit 1
+    current_state=$(shell_package_state) || exit 1
+    if [[ "$current_state" != "$package_state" ]]; then
+        printf 'Installed packages changed during the startup check. Run the updater again.\n' >&2
+        exit 1
+    fi
+    printf '%s\n' "$package_state" > "$scratch/packages" &&
+        mv -Tf -- "$scratch/packages" "$release/.packages" &&
+        touch -- "$release/.startup-checked"
+)
+
+show_prepared_shell() {
+    local release=$1 mode=$2
+    if [[ "$mode" == --setup && ! -e "$shell_config" && ! -L "$shell_config" ]]; then
+        point_shell_link "$release" "$shell_config"
+    else
+        printf '\nShell build prepared. Activate and restart when ready.\n  %q\n' "$HOME/.local/bin/caelestia-shell-pr"
+    fi
+}
+
 prepare_shell() (
-    local repo=$1 revision=$2 package_state prepared active scratch release installed=false
+    local repo=$1 source_revision=$2 release_revision=$3 release_tag=$4 mode=$5 source_name=$6
+    local local_ref=${7:-} previous_local_revision=${8:-}
+    local revision package_state prepared active prepared_revision active_revision required_revision
+    local cached="" variant scratch release installed=false
     mkdir -p -- "$shell_deploy/releases"
+    exec {publish_lock}>"$shell_deploy/activation.lock"
+    flock "$publish_lock"
     package_state=$(shell_package_state) || exit 1
     prepared=$(readlink -e -- "$shell_deploy/prepared" || true)
-    if validate_prepared_shell "$prepared" "$package_state" 2>/dev/null &&
-        [[ $(cat -- "$prepared/.revision") == "$revision" ]]; then
-        printf 'The prepared shell is current.\n'
-        return
-    fi
     active=$(readlink -e -- "$shell_config" || true)
-    if shell_ready "$active" && [[ -f "$active/.revision" && -f "$active/.packages" &&
-        $(cat -- "$active/.revision") == "$revision" &&
-        $(cat -- "$active/.packages") == "$package_state" ]]; then
-        printf 'The active shell is current.\n'
+    prepared_revision=$(shell_build_revision "$prepared" || true)
+    active_revision=$(shell_build_revision "$active" || true)
+    required_revision=$release_revision
+    revision=$source_revision
+
+    if ! git -C "$repo" merge-base --is-ancestor "$release_revision" "$source_revision"; then
+        printf 'Waiting for %s to reach %s.\n' "$release_tag" "$source_name"
+        revision=""
+        required_revision=""
+    fi
+    if [[ -n "$prepared_revision" ]] &&
+        git -C "$repo" merge-base --is-ancestor "$prepared_revision" "$source_revision" &&
+        git -C "$repo" merge-base --is-ancestor "${required_revision:-$prepared_revision}" "$prepared_revision"; then
+        cached=$prepared
+        variant=prepared
+        revision=$prepared_revision
+    elif [[ -n "$active_revision" ]] &&
+        git -C "$repo" merge-base --is-ancestor "$active_revision" "$source_revision" &&
+        git -C "$repo" merge-base --is-ancestor "${required_revision:-$active_revision}" "$active_revision"; then
+        cached=$active
+        variant=active
+        revision=$active_revision
+    fi
+    if [[ -n "$cached" && "$mode" != --rebuild ]]; then
+        if ! validate_prepared_shell "$cached" "$package_state" &&
+            ! recheck_shell_startup "$cached" "$package_state"; then
+            printf 'Could not validate the existing build. Run caelestia-shell-update --rebuild to rebuild it.\n' >&2
+            exit 1
+        fi
+        if [[ -n "$required_revision" ]]; then
+            printf 'The %s shell already includes %s.\n' "$variant" "$release_tag"
+        fi
+        if [[ "$variant" == prepared ]]; then
+            show_prepared_shell "$cached" "$mode"
+        fi
         return
     fi
+    if [[ -z "$revision" ]]; then
+        if [[ "$mode" == --setup || "$mode" == --rebuild ]]; then
+            printf 'No fork build is available for this operation yet.\n' >&2
+            exit 1
+        fi
+        return
+    fi
+    flock -u "$publish_lock"
 
     scratch=$(mktemp -d)
     release=$(mktemp -d "$shell_deploy/releases/${revision:0:12}.XXXXXXXX")
@@ -146,11 +218,23 @@ prepare_shell() (
     touch -- "$release/.startup-checked"
     printf '%s\n' "$revision" > "$release/.revision"
     printf '%s\n' "$package_state" > "$release/.packages"
-    exec {publish_lock}>"$shell_deploy/activation.lock"
     flock "$publish_lock"
     validate_prepared_shell "$release" || exit 1
-    point_shell_link "$release" "$shell_deploy/prepared"
+    if [[ -n "$previous_local_revision" ]]; then
+        if git -C "$repo" worktree list --porcelain | grep -Fx "branch $local_ref" >/dev/null; then
+            printf 'Close the local launcher checkout before preparing the update.\n' >&2
+            exit 1
+        fi
+        git -C "$repo" update-ref -m "prepare Caelestia $release_tag" "$local_ref" "$revision" "$previous_local_revision"
+    fi
+    if ! point_shell_link "$release" "$shell_deploy/prepared"; then
+        if [[ -n "$previous_local_revision" ]]; then
+            git -C "$repo" update-ref -m "restore local launcher after staging failure" "$local_ref" "$previous_local_revision" "$revision"
+        fi
+        exit 1
+    fi
     installed=true
+    show_prepared_shell "$release" "$mode"
 )
 
 start_shell() (
