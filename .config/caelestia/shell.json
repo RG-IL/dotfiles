@@ -22,6 +22,30 @@
         "scrollActions": {
             "workspaces": true
         },
+        "workspaces": {
+            "windowIcons": [
+                {
+                    "name": "com.t3tools.T3Code",
+                    "icon": "robot_2"
+                },
+                {
+                    "name": "zen",
+                    "icon": "target"
+                },
+                {
+                    "regex": "^steam_app_2379780$",
+                    "icon": "sports_esports"
+                },
+                {
+                    "regex": "^steam_app_588650$",
+                    "icon": "sports_esports"
+                },
+                {
+                    "regex": "^steam_app_1030300$",
+                    "icon": "sports_esports"
+                }
+            ]
+        },
         "statusIcons": [
             {
                 "enabled": false,
@@ -94,8 +118,7 @@
     },
     "launcher": {
         "actionPrefix": ">",
-        "favouriteApps": [
-        ],
+        "favouriteApps": [],
         "hiddenApps": [
             "qv4l2",
             "thunar-settings",
