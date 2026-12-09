@@ -55,6 +55,8 @@ Item {
         readonly property real remainingUsage: quota ? Math.max(0, Math.min(1, 1 - quota.usedPercent / 100)) : 0
         readonly property bool hasReset: Number.isFinite(quota?.resetsAt)
         readonly property real secondsLeft: hasReset ? Math.max(0, quota.resetsAt - clock.date.getTime() / 1000) : 0
+        readonly property int minutesLeft: Math.ceil(secondsLeft / 60)
+        readonly property bool fullResetWindow: hasReset && minutesLeft >= durationMinutes
         readonly property real memoryLabelHeight: Math.ceil(memoryLabelMetrics.height)
 
         implicitSize: usage.implicitHeight + memoryLabelHeight + thickness + Tokens.padding.largeIncreased * 2
@@ -71,20 +73,23 @@ Item {
                 return Tr.tr("Usage unavailable");
             if (!hasReset)
                 return Tr.tr("%1 left, reset time unavailable").arg(usage.text);
+            if (fullResetWindow)
+                return Tr.tr("%1 left, full reset window").arg(usage.text);
             return Tr.tr("%1 left, %2 until reset").arg(usage.text).arg(countdown.text);
         }
 
         function resetText(): string {
             if (!hasReset)
                 return "—";
+            if (fullResetWindow)
+                return Tr.tr("Full");
 
-            const minutes = Math.ceil(secondsLeft / 60);
-            const hours = Math.floor(minutes / 60);
+            const hours = Math.floor(minutesLeft / 60);
             if (hours >= 24)
                 return Tr.tr("%1d %2h").arg(Math.floor(hours / 24)).arg(String(hours % 24).padStart(2, "0"));
             if (hours > 0)
-                return Tr.tr("%1h %2m").arg(hours).arg(String(minutes % 60).padStart(2, "0"));
-            return Tr.tr("%1m").arg(minutes);
+                return Tr.tr("%1h %2m").arg(hours).arg(String(minutesLeft % 60).padStart(2, "0"));
+            return Tr.tr("%1m").arg(minutesLeft);
         }
 
         FontMetrics {
