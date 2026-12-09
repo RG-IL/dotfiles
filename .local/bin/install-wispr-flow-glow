@@ -3,20 +3,30 @@ set -euo pipefail
 
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
 
-if (( $# != 1 )); then
-    echo "Usage: install-wispr-flow-glow edge-glow.AppImage" >&2
+if (( $# > 1 )); then
+    echo "Usage: install-wispr-flow-glow [edge-glow.AppImage]" >&2
     exit 2
 fi
 
 appimage="$data_dir/wispr-flow/Wispr-Flow-Edge-Glow.AppImage"
 desktop="$data_dir/applications/wispr-flow-appimage.desktop"
-if [[ ! "$1" -ef "$appimage" ]]; then
+if (( $# == 0 )); then
+    "$(dirname -- "$(realpath -e -- "$0")")/update-wispr-flow" --install
+elif [[ ! "$1" -ef "$appimage" ]]; then
     install -Dm755 -- "$1" "$appimage"
     rm -f -- "$data_dir/wispr-flow/upstream-appimage.sha256"
 fi
 if [[ ! -w /dev/uinput && ! -e /usr/lib/udev/rules.d/70-wispr-flow-uinput.rules ]]; then
     "$appimage" --install-udev-rules
 fi
+
+(
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd -- "$work"
+    "$appimage" --appimage-extract .DirIcon >/dev/null
+    install -Dm644 -- squashfs-root/.DirIcon "$data_dir/icons/hicolor/512x512/apps/wispr-flow.png"
+)
 
 install -d -- "$(dirname -- "$desktop")"
 cat > "$desktop" <<EOF_DESKTOP

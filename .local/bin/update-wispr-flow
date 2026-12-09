@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the installed glow-enabled AppImage from the latest Linux release."""
+"""Build the glow-enabled AppImage from the latest Wispr Flow Linux release."""
 import argparse
 import fcntl
 import hashlib
@@ -14,6 +14,7 @@ import tempfile
 from urllib.request import Request, urlopen
 
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "wispr-flow"
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "wispr-flow"
 IMAGE = DATA / "Wispr-Flow-Edge-Glow.AppImage"
 STAMP = DATA / "upstream-appimage.sha256"
 TOOL = DATA / "appimagetool"
@@ -22,6 +23,11 @@ PREVIOUS = DATA / "previous"
 REJECTED = DATA / "rolled-back-upstream.sha256"
 ARCH = platform.machine()
 BRIDGE = Path("usr/lib/wispr-flow/edge-glow")
+RENDERER_VERSION = "1.4.1"
+RENDERER_ARCHIVE_DIGESTS = {
+    "x86_64": "4aa280392b97efc4f2eff2e7c91028c5a90197c87cd449b10cb576828b41cbfb",
+    "aarch64": "e14e12a9a66cff2a7173dc3be8c0ee45250dd6139d252b32c32f94d1f4a917b4",
+}
 EXEC_LINE = 'exec "$electron_bin" "${electron_args[@]}" "$@" >> "$log_file" 2>&1'
 WRAPPER = '''if [[ ${WISPR_EDGE_GLOW:-1} != 0 && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} &&
       -n ${WAYLAND_DISPLAY:-} ]] && command -v python3 >/dev/null; then
@@ -50,8 +56,11 @@ def release_asset(repo, matches, *, stable_tag=False):
 
 
 def download(asset, path):
-    with urlopen(asset["browser_download_url"], timeout=60) as response, path.open("xb") as out:
-        shutil.copyfileobj(response, out)
+    with path.open("xb") as out:
+        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                        "--proto", "=https", "--proto-redir", "=https",
+                        "--connect-timeout", "15", "--max-time", "300",
+                        asset["browser_download_url"]], check=True, stdout=out)
     with path.open("rb") as downloaded:
         digest = hashlib.file_digest(downloaded, "sha256").hexdigest()
     if "sha256:" + digest != asset["digest"]:
@@ -80,6 +89,35 @@ def update_packager(work):
     candidate.replace(TOOL)
     metadata.replace(TOOL_RELEASE)
     print(f"Installed appimagetool {tag}.")
+
+
+def install_glow_payload(work, target):
+    if IMAGE.is_file():
+        payload = work / "payload"
+        payload.mkdir()
+        run(IMAGE, "--appimage-extract", str(BRIDGE / "*"), cwd=payload)
+        shutil.copytree(payload / "squashfs-root" / BRIDGE, target)
+    else:
+        digest = RENDERER_ARCHIVE_DIGESTS.get(ARCH)
+        if digest is None:
+            raise RuntimeError(f"No Wispr Flow Glow renderer for {ARCH}")
+        shutil.copytree(CONFIG / "edge-glow", target)
+        release = f"superwhisper-omarchy-{ARCH}-{RENDERER_VERSION}"
+        archive = work / f"{release}.tar.zst"
+        download({
+            "name": archive.name,
+            "browser_download_url": f"https://tux.superwhisper.com/{ARCH}/v{RENDERER_VERSION}/{archive.name}",
+            "digest": f"sha256:{digest}",
+        }, archive)
+        renderer = target / "superwhisper-indicator"
+        with renderer.open("xb") as out:
+            subprocess.run(["tar", "--zstd", "-xOf", archive, f"{release}/app/bin/{renderer.name}"],
+                           check=True, stdout=out)
+        renderer.chmod(0o755)
+
+    for required in ("superwhisper-indicator", "bridge.py", "meter.py", "indicator-bus.conf"):
+        if not (target / required).is_file():
+            raise RuntimeError(f"The glow payload is missing {required}")
 
 
 def save_previous(work):
@@ -134,28 +172,20 @@ def update():
     with tempfile.TemporaryDirectory(dir=DATA, prefix=".update-") as temp:
         work = Path(temp)
         update_packager(work)
-        if STAMP.is_file() and STAMP.read_text().strip() == asset["digest"]:
+        if IMAGE.is_file() and STAMP.is_file() and STAMP.read_text().strip() == asset["digest"]:
             print(f"Wispr Flow is current ({tag}).")
             return
-        if REJECTED.is_file() and REJECTED.read_text().strip() == asset["digest"]:
+        if IMAGE.is_file() and REJECTED.is_file() and REJECTED.read_text().strip() == asset["digest"]:
             print(f"Skipping the rolled-back Wispr Flow release ({tag}).")
             return
         upstream = work / "upstream.AppImage"
         download(asset, upstream)
 
-        payload = work / "payload"
-        payload.mkdir()
-        run(IMAGE, "--appimage-extract", str(BRIDGE / "*"), cwd=payload)
         run(upstream, "--appimage-extract", cwd=work)
         appdir = work / "squashfs-root"
-        source = payload / "squashfs-root" / BRIDGE
-        for required in ("superwhisper-indicator", "bridge.py", "meter.py", "indicator-bus.conf",
-                         "lib/libgtk4-layer-shell.so.0"):
-            if not (source / required).is_file():
-                raise RuntimeError(f"The installed glow payload is missing {required}")
-        shutil.copytree(source, appdir / BRIDGE)
         for directory, _, _ in os.walk(appdir):
             Path(directory).chmod(0o755)
+        install_glow_payload(work, appdir / BRIDGE)
 
         launcher = appdir / "AppRun"
         script = launcher.read_text()
@@ -164,8 +194,16 @@ def update():
         launcher.write_text(script.replace(EXEC_LINE, WRAPPER + EXEC_LINE))
         run("bash", "-n", launcher)
 
+        # Reuse the verified release's runtime to keep repacking self-contained.
+        offset = int(subprocess.check_output([upstream, "--appimage-offset"]))
+        if not 0 < offset < upstream.stat().st_size:
+            raise RuntimeError(f"Invalid AppImage runtime offset in {tag}")
+        runtime = work / "appimage-runtime"
+        with upstream.open("rb") as source:
+            runtime.write_bytes(source.read(offset))
+
         replacement = work / IMAGE.name
-        run(TOOL, appdir, replacement, env={**os.environ, "ARCH": ARCH,
+        run(TOOL, "--runtime-file", runtime, appdir, replacement, env={**os.environ, "ARCH": ARCH,
             "APPIMAGE_EXTRACT_AND_RUN": "1"})
         run(replacement, "--appimage-offset")
         verification = work / "verify"
@@ -175,23 +213,30 @@ def update():
             raise RuntimeError("Rebuilt AppImage is missing its glow bridge")
         stamp = work / "digest"
         stamp.write_text(asset["digest"] + "\n")
-        save_previous(work)
+        if IMAGE.is_file():
+            save_previous(work)
         replace_installed(replacement, stamp)
         print(f"Installed {tag} with the bundled glow. The next launch uses the update.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rollback", action="store_true", help="Restore the previous installed AppImage")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--install", action="store_true", help="Build the first AppImage using the dotfiles glow bridge")
+    mode.add_argument("--rollback", action="store_true", help="Restore the previous installed AppImage")
     args = parser.parse_args()
-    if not IMAGE.is_file():
-        raise SystemExit("Install the glow-enabled Wispr Flow AppImage first.")
+    if args.install:
+        DATA.mkdir(parents=True, exist_ok=True)
+    elif not DATA.is_dir():
+        raise SystemExit("Run install-wispr-flow-glow to install the glow-enabled AppImage first.")
     with (DATA / ".update.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
+            if not args.install and not IMAGE.is_file():
+                raise RuntimeError("Run install-wispr-flow-glow to install the glow-enabled AppImage first.")
             if args.rollback:
                 rollback()
-            else:
+            elif not args.install or not IMAGE.is_file():
                 update()
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
             raise SystemExit(f"Wispr Flow update failed: {error}") from error

@@ -137,10 +137,8 @@ if ! command -v kdeconnect-cli >/dev/null; then
     sudo pacman -S --needed --noconfirm kdeconnect
 fi
 
-# Install the standalone Wispr Flow AppImage when one was supplied.
-if [[ -n "${WISPR_FLOW_APPIMAGE:-}" ]]; then
-    "$HOME/.local/bin/install-wispr-flow-glow" "$WISPR_FLOW_APPIMAGE" || exit 1
-fi
+# Build and install Wispr Flow Glow unless a custom AppImage was supplied.
+"$HOME/.local/bin/install-wispr-flow-glow" ${WISPR_FLOW_APPIMAGE:+"$WISPR_FLOW_APPIMAGE"} || exit 1
 chmod +x ./qylock/sddm.sh && ./qylock/sddm.sh
 sudo systemctl enable sddm
 reboot
