@@ -19,17 +19,10 @@ Item {
     implicitWidth: layout.implicitWidth + 2 * Tokens.padding.large
     implicitHeight: layout.implicitHeight + 2 * Tokens.padding.medium
 
-    Component.onCompleted: CodexUsage.refresh()
-
     SystemClock {
         id: clock
-
         precision: SystemClock.Minutes
         enabled: root.visible
-        onDateChanged: {
-            if (enabled)
-                CodexUsage.refresh();
-        }
     }
 
     Row {

@@ -12,17 +12,22 @@ Singleton {
     id: root
 
     property var windows: []
-    property double lastAttempt: 0
 
     function refresh(): void {
-        const now = Date.now();
-        if (request.running || now - lastAttempt < 30_000)
+        if (request.running)
             return;
 
-        lastAttempt = now;
         request.received = false;
         request.stdinEnabled = true;
         request.running = true;
+    }
+
+    Timer {
+        interval: 60_000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.refresh()
     }
 
     Process {
