@@ -229,6 +229,13 @@ prepare_shell() (
         elif git -C "$repo" merge-base --is-ancestor "$release_revision" "$revision"; then
             upstream_release="$release_tag $release_revision"
             printf 'Preparing origin/%s at %s for %s.\n' "$branch" "$revision" "$release_tag"
+        elif [[ "$mode" == --setup && -z "$fallback" ]]; then
+            if ! upstream_release=$(previous_daily_release "$repo" "$revision" "$release_tag"); then
+                printf 'Could not identify a stable release in origin/%s.\n' "$branch" >&2
+                exit 1
+            fi
+            printf 'Preparing origin/%s at %s for %s while %s is pending.\n' \
+                "$branch" "$revision" "${upstream_release%% *}" "$release_tag"
         else
             printf 'Waiting for %s to reach origin/%s.\n' "$release_tag" "$branch"
             cached=$fallback
@@ -326,7 +333,7 @@ prepare_shell() (
     if [[ -d "$shell_overrides" ]]; then
         (
             cd -- "$shell_overrides"
-            find . -type f \( -path './shell.qml' -o \( \
+            find -L . -type f \( -path './shell.qml' -o \( \
                 \( -path './components/*' -o -path './modules/*' -o -path './services/*' -o -path './daemons/*' -o -path './utils/*' \) \
                 \( -name '*.qml' -o -name '*.js' -o -name '*.mjs' \) \) \) -print0
         ) > "$scratch/overrides"
@@ -336,7 +343,7 @@ prepare_shell() (
         new_overlay=$(mktemp -d "$shell_deploy/releases/${revision:0:12}.overrides.XXXXXXXX")
         release=$new_overlay
         cp -a --reflink=auto -- "$base/." "$release"
-        (cd -- "$shell_overrides" && cp --parents -- "${overrides[@]}" "$release")
+        (cd -- "$shell_overrides" && cp -L --parents -- "${overrides[@]}" "$release")
         printf '%s\n' "${base##*/}" > "$release/.base-build"
     elif [[ "$mode" == --apply-overrides && "$base" == "$cached" ]]; then
         printf 'No override files in %s.\n' "$shell_overrides"

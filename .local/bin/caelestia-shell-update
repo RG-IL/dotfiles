@@ -7,7 +7,7 @@ source "$script_dir/caelestia-shell-deployment.bash"
 repo="$HOME/Projects/caelestia-shell"
 remote=https://github.com/RG-IL/shell.git
 upstream=https://github.com/caelestia-dots/shell.git
-release_api=https://api.github.com/repos/caelestia-dots/shell/releases/latest
+release_api=https://api.github.com/repos/caelestia-dots/shell/releases
 branch=daily
 
 clone_shell() (
@@ -19,6 +19,25 @@ clone_shell() (
     mv -T -- "$clone_dir" "$repo"
     trap - EXIT
 )
+
+# A fresh machine can build daily while its next stable-release merge is pending.
+previous_daily_release() {
+    local checkout=$1 daily=$2 latest=$3 tags tag revision
+
+    tags=$(curl -fsSL --retry 2 --max-time 15 "$release_api?per_page=100" |
+        jq -er 'sort_by(.published_at) | reverse | .[] | select(.draft == false and .prerelease == false) | .tag_name') || return 1
+    while IFS= read -r tag; do
+        [[ "$tag" != "$latest" ]] || continue
+        git check-ref-format "refs/tags/$tag" || return 1
+        git -C "$checkout" fetch --no-tags "$upstream" "refs/tags/$tag" >&2 || return 1
+        revision=$(git -C "$checkout" rev-parse --verify 'FETCH_HEAD^{commit}') || return 1
+        if git -C "$checkout" merge-base --is-ancestor "$revision" "$daily"; then
+            printf '%s %s\n' "$tag" "$revision"
+            return 0
+        fi
+    done <<< "$tags"
+    return 1
+}
 
 run_official_update() (
     official_cli=$(command -v caelestia)
@@ -118,7 +137,7 @@ if [[ ! -e "$repo/.git" || $(git -C "$repo" config --get remote.origin.url) != "
     exit 1
 fi
 
-if ! release_tag=$(curl -fsSL --retry 2 --max-time 15 "$release_api" |
+if ! release_tag=$(curl -fsSL --retry 2 --max-time 15 "$release_api/latest" |
     jq -er 'select(.draft == false and .prerelease == false) | .tag_name | strings | select(length > 0)') ||
     ! git check-ref-format "refs/tags/$release_tag"; then
     printf 'Could not verify the latest stable Caelestia Shell release.\n' >&2
