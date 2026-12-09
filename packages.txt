@@ -90,6 +90,7 @@ wget
 wl-clip-persist
 wl-clipboard
 xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
 xdg-user-dirs
 yazi
 ydotool

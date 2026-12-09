@@ -2,6 +2,28 @@
 
 Personal Arch Linux and Hyprland configuration.
 
+## Set up a new machine
+
+After a minimal Arch install, sign in as your regular sudo-enabled user,
+install Git, clone this repository, and run `bash setup.sh` in the checkout.
+Setup backs up files that conflict with Stow under
+`${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-setup/`.
+
+Setup offers Steam and matching Vulkan drivers, Cloudflare WARP, and enabling
+the Tailscale and Proton VPN services. The Steam option enables Arch's multilib
+repository. Setup installs [Wispr Flow Glow](.config/wispr-flow/README.md) and
+opens the Qylock SDDM theme picker near the end.
+
+### First login
+
+- Copy your wallpapers to `~/Pictures/Wallpapers` and choose one in Caelestia
+  to generate your wallpaper colors.
+- Sign in to Wispr Flow and set F6 as your dictation shortcut.
+- Sign in to Codex to populate the dashboard. Authenticate Git for GitHub if
+  this machine should publish merges to your Caelestia fork.
+- Pair your devices in KDE Connect. Sign in to Steam and your VPN apps if you
+  use them.
+
 ## Custom Caelestia launcher
 
 My launcher changes and bundled menu live on the [`daily` branch of my Caelestia Shell fork](https://github.com/RG-IL/shell/tree/daily). These dotfiles set the default view, hold my personal menu overrides, and install the fork through [`setup.sh`](setup.sh).

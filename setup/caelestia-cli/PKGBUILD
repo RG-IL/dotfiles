@@ -1,0 +1,28 @@
+# Based on the caelestia-cli AUR recipe, maintained by Soramane.
+pkgname=caelestia-cli
+pkgver=1.1.3.r70.g5965ae2
+pkgrel=1
+pkgdesc='The main CLI for the Caelestia dotfiles'
+arch=('any')
+url='https://github.com/caelestia-dots/cli'
+license=('GPL-3.0-only')
+depends=('python' 'python-pillow' 'python-materialyoucolor' 'libnotify' 'swappy' 'grim'
+         'dart-sass' 'wl-clipboard' 'slurp' 'gpu-screen-recorder' 'dconf' 'cliphist'
+         'fuzzel' 'git' 'ffmpeg')
+optdepends=('caelestia-shell: shell control and screenshot function')
+makedepends=('python-build' 'python-installer' 'python-hatch' 'python-hatch-vcs')
+conflicts=('caelestia-cli-git')
+_commit=5965ae2108589397113bf22b6128c5fa11d28a7b
+source=("caelestia-cli-${_commit}.tar.gz::https://codeload.github.com/caelestia-dots/cli/tar.gz/${_commit}")
+sha256sums=('d44343b81e4234b7b47b6bfc2b85bf6630104e7934f8d321eaf7bebe8550f138')
+
+build() {
+    cd "$srcdir/cli-$_commit"
+    SETUPTOOLS_SCM_PRETEND_VERSION=1.1.4.dev70+g5965ae2 python -m build --wheel --no-isolation
+}
+
+package() {
+    cd "$srcdir/cli-$_commit"
+    python -m installer --destdir="$pkgdir" dist/*.whl
+    install -Dm644 completions/caelestia.fish "$pkgdir/usr/share/fish/vendor_completions.d/caelestia.fish"
+}

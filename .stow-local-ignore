@@ -1,10 +1,12 @@
 # never linked into the target directory
 \.git
 ^/setup\.sh$
+^/setup(/|$)
 ^/packages\.txt$
 ^/aur-packages\.txt$
 ^/\.gitignore$
 ^/\.config/quickshell/caelestia$
+^/\.config/systemd/user/default\.target\.wants/ydotool\.service$
 ^/etc-sddm/
 ^/README.*
 \.stow-local-ignore

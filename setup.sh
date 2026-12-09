@@ -1,14 +1,75 @@
 #!/usr/bin/env bash
+set -Eeuo pipefail
+
+trap 'printf "Setup stopped at line %s. Fix the error and run setup.sh again.\n" "$LINENO" >&2' ERR
 
 dotfiles_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || exit 1
+state_home=${XDG_STATE_HOME:-$HOME/.local/state}
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+ask() {
+    local answer
+    read -rp "$1 [y/N] " answer && [[ "$answer" =~ ^[Yy]$ ]]
+}
+
+enable_multilib() {
+    if ! pacman-conf --repo-list | grep -Fx multilib >/dev/null; then
+        cp /etc/pacman.conf "$work/pacman.conf"
+        printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$work/pacman.conf"
+        pacman-conf --config "$work/pacman.conf" --repo-list | grep -Fx multilib >/dev/null
+        sudo install -m 644 --backup=numbered "$work/pacman.conf" /etc/pacman.conf
+    fi
+}
+
+install_gaming() {
+    local vendors
+    local -a drivers=()
+    sudo pacman -S --needed --noconfirm pciutils
+    vendors=$(lspci -Dn | awk '$2 ~ /^03/ {print substr($3, 1, 4)}')
+    if grep -Fxq 1002 <<< "$vendors"; then
+        drivers+=(vulkan-radeon lib32-vulkan-radeon)
+    fi
+    if grep -Fxq 8086 <<< "$vendors"; then
+        drivers+=(vulkan-intel lib32-vulkan-intel)
+    fi
+    if grep -Fxq 10de <<< "$vendors" && pacman -Q nvidia-utils >/dev/null 2>&1; then
+        drivers+=(lib32-nvidia-utils)
+    fi
+    if (( ${#drivers[@]} == 0 )); then
+        printf '%s\n' 'No supported Vulkan driver detected. Select the appropriate driver when pacman asks.'
+        sudo pacman -S --needed steam
+    else
+        sudo pacman -S --needed steam "${drivers[@]}"
+    fi
+}
+
+install_compatible_cli() {
+    local installed bootstrap
+    read -r _ installed < <(pacman -Q caelestia-cli)
+    bootstrap=$(cd "$dotfiles_dir/setup/caelestia-cli" && makepkg --printsrcinfo |
+        awk '$1 == "pkgver" {version = $3} $1 == "pkgrel" {print version "-" $3}')
+    if (( $(vercmp "$installed" "$bootstrap") < 0 )); then
+        mkdir "$work/caelestia-cli"
+        cp "$dotfiles_dir/setup/caelestia-cli/PKGBUILD" "$work/caelestia-cli/"
+        (
+            cd "$work/caelestia-cli"
+            PACMAN_AUTH=sudo makepkg --syncdeps --install --noconfirm
+        )
+    fi
+}
 
 # Keep an AppImage path valid when setup moves into the home directory.
 if [[ -n "${WISPR_FLOW_APPIMAGE:-}" ]]; then
     WISPR_FLOW_APPIMAGE=$(realpath -e -- "$WISPR_FLOW_APPIMAGE") || exit 1
 fi
 
-cd
-sudo pacman -S --needed --noconfirm stow base-devel rustup
+gaming=false
+if ask "Install Steam and gaming support?"; then
+    gaming=true
+    enable_multilib
+fi
+sudo pacman -Syu --needed --noconfirm stow base-devel rustup
 
 # CPU vendor-specific: microcode + VA-API video driver
 if grep -qm1 "AuthenticAMD" /proc/cpuinfo; then
@@ -19,27 +80,29 @@ elif grep -qm1 "GenuineIntel" /proc/cpuinfo; then
     sudo pacman -S --needed --noconfirm intel-ucode intel-media-driver
 fi
 
-git clone https://aur.archlinux.org/paru.git
-cd paru/
-rustup default stable
-export PATH="$HOME/.cargo/bin:$PATH"
-makepkg -si
-cd ..
-rm -rf paru/
-paru -S caelestia-cli || exit 1
-caelestia install --disable-components micro,firefox,fish,foot,starship || exit 1
-sudo pacman -S --needed - <"$dotfiles_dir/packages.txt" || exit 1
-paru -S --needed - <"$dotfiles_dir/aur-packages.txt" || exit 1
-rm -rf ~/.bashrc
-rm -rf ~/.config/fastfetch/
-rm -rf ~/.config/caelestia/
-rm -rf ~/.config/btop/
-rm -rf ~/.config/lazygit/
-rm -rf ~/.config/hypr/
-cd "$dotfiles_dir" || exit 1
-stow --target="$HOME" . || exit 1
-"$HOME/.local/bin/caelestia-shell-update" --setup || exit 1
-git clone https://github.com/Darkkal44/qylock
+if ! command -v paru >/dev/null; then
+    git clone https://aur.archlinux.org/paru.git "$work/paru"
+    rustup default stable
+    export PATH="$HOME/.cargo/bin:$PATH"
+    (
+        cd "$work/paru"
+        PACMAN_AUTH=sudo makepkg -si
+    )
+fi
+if ! pacman -Q caelestia-cli >/dev/null 2>&1; then
+    paru -S --needed caelestia-cli
+fi
+if [[ ! -s "$state_home/caelestia/dots-state.json" ]]; then
+    caelestia install --disable-components micro,firefox,fish,foot,starship,hypr,fastfetch,btop
+fi
+sudo pacman -S --needed - <"$dotfiles_dir/packages.txt"
+paru -S --needed - <"$dotfiles_dir/aur-packages.txt"
+if [[ "$gaming" == true ]]; then
+    install_gaming
+fi
+install_compatible_cli
+python3 "$dotfiles_dir/setup/stow-dotfiles.py" "$dotfiles_dir" "$HOME" "$state_home/dotfiles-setup"
+"$HOME/.local/bin/caelestia-shell-update" --setup
 
 # Timezone: Israel. Hardware clock stays UTC, NTP keeps time accurate.
 sudo timedatectl set-timezone Asia/Jerusalem
@@ -49,8 +112,8 @@ sudo pacman -S --needed --noconfirm wireless-regdb
 
 sudo systemctl enable --now bluetooth
 sudo systemctl enable --now NetworkManager
-sudo usermod --shell $(which zsh) $(whoami)
-sudo usermod -aG input $(whoami)
+sudo usermod --shell "$(command -v zsh)" "$(id -un)"
+sudo usermod -aG input "$(id -un)"
 sudo mkdir -p /etc/keyd
 sudo tee /etc/keyd/default.conf <<'EOF'
 [ids]
@@ -63,7 +126,8 @@ capslock = overload(capsmod,esc)
 EOF
 
 sudo systemctl enable --now keyd
-systemctl --user enable wl-clip-persist.service
+systemctl --user daemon-reload
+systemctl --user enable wl-clip-persist.service ydotool.service tailscale-systray.service kdeconnect.service
 
 # Swap: keep whatever archinstall created; if none, fall back to zram
 if ! swapon --show=NAME --noheadings 2>/dev/null | grep -q .; then
@@ -78,8 +142,7 @@ sudo systemctl enable --now fstrim.timer
 
 # Cloudflare WARP - auto-enable on networks doing SSL interception.
 # Optional: prompted, so home machines can skip it entirely.
-read -rp "Install and set up Cloudflare WARP? [y/N] " install_warp
-if [[ "$install_warp" =~ ^[Yy]$ ]]; then
+if ask "Install and set up Cloudflare WARP?"; then
     paru -S --needed --noconfirm cloudflare-warp-bin
     sudo systemctl enable --now warp-svc
     sudo mkdir -p /etc/NetworkManager/dispatcher.d
@@ -133,12 +196,20 @@ EOF
     fi
 fi
 
+if ask "Enable the Tailscale service?"; then
+    sudo systemctl enable --now tailscaled.service
+fi
+if ask "Enable the Proton VPN service?"; then
+    sudo systemctl enable --now proton.VPN.service
+fi
+
 if ! command -v kdeconnect-cli >/dev/null; then
     sudo pacman -S --needed --noconfirm kdeconnect
 fi
 
 # Build and install Wispr Flow Glow unless a custom AppImage was supplied.
 "$HOME/.local/bin/install-wispr-flow-glow" ${WISPR_FLOW_APPIMAGE:+"$WISPR_FLOW_APPIMAGE"} || exit 1
-chmod +x ./qylock/sddm.sh && ./qylock/sddm.sh
+git clone https://github.com/Darkkal44/qylock "$work/qylock"
+bash "$work/qylock/sddm.sh"
 sudo systemctl enable sddm
 reboot

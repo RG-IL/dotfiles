@@ -12,4 +12,13 @@ Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia**
 
 On a new stable release, the updater checks that official `main` contains the release and trial-merges that `main` commit into the fork's `daily`. If there are conflicts, it lists the files and sends a desktop notification. A clean merge is built and tested in an isolated Wayland session before the updater pushes it and activates the shell. Each build records the fork commit and the release that triggered it.
 
-Fresh installs build from `setup.sh`. Press **Ctrl+Super+Alt+R** to activate manually prepared builds such as local QML edits. Run `caelestia-shell-pr --rollback` to return to the previous build. If a system package upgrade breaks the shell, `caelestia-shell-update --rebuild` prepares a repair for manual activation.
+Fresh installs build the published `daily` branch from `setup.sh`. If the latest
+stable release is still waiting to be merged, setup records the most recent
+stable release already in `daily`. Setup uses the pinned CLI with video
+wallpaper support when the installed CLI is older. The local package uses the
+normal `caelestia-cli` name so a newer stable Arch package can replace it.
+
+Press **Ctrl+Super+Alt+R** to activate manually prepared builds such as local
+QML edits. Run `caelestia-shell-pr --rollback` to return to the previous build.
+If a system package upgrade breaks the shell, `caelestia-shell-update --rebuild`
+prepares a repair for manual activation.
