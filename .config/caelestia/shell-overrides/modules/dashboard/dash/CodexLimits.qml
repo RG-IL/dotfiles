@@ -21,7 +21,7 @@ Item {
 
     SystemClock {
         id: clock
-        precision: SystemClock.Minutes
+        precision: SystemClock.Seconds
         enabled: root.visible
     }
 

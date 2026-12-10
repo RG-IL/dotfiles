@@ -13,43 +13,59 @@ Singleton {
 
     property var windows: []
 
-    function refresh(): void {
-        if (request.running)
+    property int nextRequestId: 0
+    property int pendingId: 0
+
+    function requestLimits(): void {
+        if (!codex.running) {
+            codex.running = true;
+            return;
+        }
+        if (!codex.ready || root.pendingId !== 0)
             return;
 
-        request.received = false;
-        request.stdinEnabled = true;
-        request.running = true;
+        const id = ++root.nextRequestId;
+        root.pendingId = id;
+        codex.send({
+            id: id,
+            method: "account/rateLimits/read",
+            params: { excludeResetCreditDetails: true }
+        });
     }
 
     Timer {
-        interval: 60_000
+        interval: 5000
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.refresh()
+        onTriggered: root.requestLimits()
     }
 
     Process {
-        id: request
+        id: codex
 
-        property bool received: false
+        property bool ready: false
 
-        command: ["timeout", "--kill-after=2s", "15s", "codex", "app-server"]
+        command: ["codex", "app-server"]
         workingDirectory: Quickshell.env("HOME")
+        stdinEnabled: true
 
         function send(message: var): void {
             write(JSON.stringify(message) + "\n");
         }
 
-        onStarted: send({
-            id: 0,
-            method: "initialize",
-            params: { clientInfo: { name: "caelestia_codex_limits", version: "1.0" } }
-        })
+        onStarted: {
+            ready = false;
+            send({
+                id: 0,
+                method: "initialize",
+                params: { clientInfo: { name: "caelestia_codex_limits", version: "1.0" } }
+            });
+        }
+
         onExited: {
-            if (!received)
-                root.windows = [];
+            ready = false;
+            root.pendingId = 0;
         }
 
         stdout: SplitParser {
@@ -62,15 +78,14 @@ Singleton {
                 }
 
                 if (message?.id === 0 && message.result) {
-                    request.send({ method: "initialized" });
-                    request.send({ id: 1, method: "account/rateLimits/read" });
-                } else if (message?.id === 0 || message?.id === 1) {
+                    codex.ready = true;
+                    codex.send({ method: "initialized" });
+                    root.requestLimits();
+                } else if (message?.id !== undefined && message.id === root.pendingId) {
+                    root.pendingId = 0;
                     const limits = message.result?.rateLimitsByLimitId?.codex ?? message.result?.rateLimits;
-                    if (limits) {
+                    if (limits)
                         root.windows = [limits.primary, limits.secondary].filter(window => Number.isFinite(window?.usedPercent));
-                        request.received = true;
-                    }
-                    request.stdinEnabled = false;
                 }
             }
         }
