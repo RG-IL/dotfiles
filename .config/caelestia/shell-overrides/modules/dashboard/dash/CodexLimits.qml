@@ -32,12 +32,17 @@ Item {
         spacing: Tokens.spacing.large
 
         UsageGauge {
+            id: fiveHour
+
             accessibleLabel: Tr.tr("Codex 5-hour limit")
             durationMinutes: 300
             accent: Colours.palette.m3primary
+            blockedBy: weekly.exhausted ? weekly.quota : null
         }
 
         UsageGauge {
+            id: weekly
+
             accessibleLabel: Tr.tr("Codex weekly limit")
             durationMinutes: 10080
             accent: Colours.palette.m3tertiary
@@ -51,12 +56,20 @@ Item {
         required property int durationMinutes
         required property color accent
 
+        // A spent weekly limit blocks Codex entirely, so a gauge can report no usage left
+        // and count down to the weekly reset instead of its own window.
+        property var blockedBy: null
+
         readonly property var quota: CodexUsage.windows.find(window => window.windowDurationMins === durationMinutes)
-        readonly property real remainingUsage: quota ? Math.max(0, Math.min(1, 1 - quota.usedPercent / 100)) : 0
-        readonly property bool hasReset: Number.isFinite(quota?.resetsAt)
-        readonly property real secondsLeft: hasReset ? Math.max(0, quota.resetsAt - clock.date.getTime() / 1000) : 0
+        readonly property bool blocked: blockedBy !== null
+        readonly property real remainingUsage: quota ? (blocked ? 0 : Math.max(0, Math.min(1, 1 - quota.usedPercent / 100))) : 0
+        readonly property bool exhausted: !!quota && remainingUsage <= 0
+        readonly property var resetQuota: blocked ? blockedBy : quota
+        readonly property bool hasReset: Number.isFinite(resetQuota?.resetsAt)
+        readonly property real secondsLeft: hasReset ? Math.max(0, resetQuota.resetsAt - clock.date.getTime() / 1000) : 0
         readonly property int minutesLeft: Math.ceil(secondsLeft / 60)
-        readonly property bool fullResetWindow: hasReset && minutesLeft >= durationMinutes
+        readonly property int resetWindowMins: blocked ? blockedBy.windowDurationMins : durationMinutes
+        readonly property bool fullResetWindow: !blocked && hasReset && minutesLeft >= durationMinutes
         readonly property real memoryLabelHeight: Math.ceil(memoryLabelMetrics.height)
 
         implicitSize: usage.implicitHeight + memoryLabelHeight + thickness + Tokens.padding.largeIncreased * 2
@@ -130,7 +143,7 @@ Item {
             color: gauge.bgColour
 
             StyledRect {
-                width: parent.width * Math.min(1, gauge.secondsLeft / (gauge.durationMinutes * 60))
+                width: parent.width * Math.min(1, gauge.secondsLeft / (gauge.resetWindowMins * 60))
                 height: parent.height
                 radius: height / 2
                 color: gauge.accent
