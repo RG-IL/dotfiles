@@ -9,10 +9,12 @@ For Raphael's Caelestia Shell or launcher, load the `caelestia-shell` skill befo
 
 ### sudo
 
-Every time you need sudo, first check if passwordless sudo is enabled: `sudo -n true`. If it fails, use the full path, because the caelestia menu bin directory is not on PATH in agent shells:
+Before using sudo, check whether passwordless sudo is enabled with `sudo -n true`. If it fails, open Caelestia's Passwordless Sudo entry in a background terminal:
 
 ```sh
-PATH="$HOME/.config/caelestia/menu/bin:$PATH" /home/raphael/.config/caelestia/menu/bin/menu-term menu-sudo-passwordless
+cael_config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+cael_menu_bin="$cael_config_home/quickshell/caelestia/assets/menu/bin"
+PATH="$cael_config_home/caelestia/menu/bin:$cael_menu_bin:$PATH"   "$cael_menu_bin/menu-term" menu-sudo-passwordless
 ```
 
-Let that run in the background. It blocks until the window closes, and the trailing `menu-show-done` needs PATH set the same way. This is the Passwordless Sudo entry in my caelestia menu. It opens a floating terminal window where I confirm the prompt, and passwordless sudo turns on for 15 minutes. Poll `sudo -n true` every few seconds (up to ~3 minutes) until it passes, then run the sudo command. If it still fails after that, stop and tell me instead of trying workarounds. Never ask me to type a sudo password in this session and never edit /etc/sudoers yourself.
+The active Caelestia build provides the menu commands. Keep both directories on `PATH` so the prompt and `menu-show-done` can run. I confirm in the floating terminal, which enables passwordless sudo for 15 minutes. Poll `sudo -n true` every few seconds for up to three minutes, then run the intended sudo command once the check passes. If the prompt cannot open or the check still fails, stop and tell me. Never ask me to type my sudo password in chat or edit `/etc/sudoers` yourself.
