@@ -2,6 +2,16 @@
 # Keep existing menu-launch shortcuts pointed at the active deployment.
 set -euo pipefail
 
+# The Web App installer passes an HTTP(S) URL as its only launch argument.
+# Use Zen's unsynced window so Caelestia remains the app's only launcher.
+if (( $# == 2 )) &&
+    [[ $1 == webapp && $2 =~ ^https?:// ]] &&
+    command -v zen-browser >/dev/null &&
+    grep -sFq 'about:blank#caelestia-webapp=' /opt/zen-browser-bin/zen-youtube.cfg; then
+    encoded_url=$(jq -nr --arg url "$2" '$url | @uri')
+    exec setsid zen-browser --blank-window "about:blank#caelestia-webapp=$encoded_url"
+fi
+
 helper="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia/assets/menu/bin/menu-launch"
 if [[ ! -x $helper || $helper -ef $0 ]]; then
     printf 'Could not find the menu helper for the active Caelestia shell.\n' >&2
