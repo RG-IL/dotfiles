@@ -34,7 +34,7 @@ My launcher changes and bundled menu live on the [`daily` branch of my Caelestia
 
 The system menu opens by default in this setup. Type `>` to switch to launcher actions. Edit [the personal menu file](.config/caelestia/menu/menu.jsonc) to add commands or override bundled entries.
 
-**Update → Caelestia** checks for a new official stable release before syncing upstream into `daily`. The [shell setup guide](.config/quickshell/README.md) explains customization, conflict checks, activation, and rollback. The launcher is distributed under [the fork's GPLv3 license](https://github.com/RG-IL/shell/blob/daily/LICENSE).
+**Update → Caelestia** checks for a new official stable release before syncing upstream into `daily`. It also checks for newer published `daily` commits on ordinary updates. The [shell setup guide](.config/quickshell/README.md) explains customization, conflict checks, activation, and rollback. The launcher is distributed under [the fork's GPLv3 license](https://github.com/RG-IL/shell/blob/daily/LICENSE).
 
 ## Caelestia Codex dashboard
 
@@ -45,3 +45,14 @@ The dashboard shows remaining Codex usage and reset times. It reads usage at run
 - [`CodexUsage.qml`](.config/caelestia/shell-overrides/services/CodexUsage.qml) adds the service that reads and refreshes those limits.
 
 These three files are distributed under the [GNU General Public License, version 3](.config/caelestia/shell-overrides/LICENSE). That license applies to the Caelestia dashboard integration described here.
+
+## Updates and tests
+
+**Update → Caelestia** and interactive Zsh `caelestia update` both check
+[Wispr Flow Glow](.config/wispr-flow/README.md) after successful package updates.
+A change to either the vendor image or the local Glow code triggers repacking.
+The menu also handles fork synchronization and shell validation.
+
+Run `setup/tests/run` from this checkout to test setup, update dispatch,
+deployment recovery and the launcher with local fixtures. The launcher tests
+default to `~/Projects/caelestia-shell` and accept another checkout as an argument.
