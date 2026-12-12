@@ -13,11 +13,26 @@ Singleton {
 
     property var windows: []
 
+    property bool stale: false
+    property int retryDelay: 5000
+
+    function retry(): void {
+        deadline.stop();
+        pendingId = 0;
+        stale = true;
+        polling.interval = retryDelay;
+        retryDelay = Math.min(60000, retryDelay * 2);
+        polling.restart();
+    }
+
     property int nextRequestId: 0
     property int pendingId: 0
 
     function requestLimits(): void {
+        if (deadline.running)
+            return;
         if (!codex.running) {
+            deadline.start();
             codex.running = true;
             return;
         }
@@ -26,6 +41,7 @@ Singleton {
 
         const id = ++root.nextRequestId;
         root.pendingId = id;
+        deadline.restart();
         codex.send({
             id: id,
             method: "account/rateLimits/read",
@@ -34,10 +50,22 @@ Singleton {
     }
 
     Timer {
+        id: deadline
+
+        interval: 15000
+        onTriggered: {
+            codex.ready = false;
+            root.retry();
+            codex.running = false;
+        }
+    }
+
+    Component.onCompleted: requestLimits()
+
+    Timer {
+        id: polling
+
         interval: 5000
-        running: true
-        repeat: true
-        triggeredOnStart: true
         onTriggered: root.requestLimits()
     }
 
@@ -65,7 +93,8 @@ Singleton {
 
         onExited: {
             ready = false;
-            root.pendingId = 0;
+            if (deadline.running)
+                root.retry();
         }
 
         stdout: SplitParser {
@@ -78,14 +107,26 @@ Singleton {
                 }
 
                 if (message?.id === 0 && message.result) {
+                    if (!deadline.running)
+                        return;
+                    deadline.stop();
                     codex.ready = true;
                     codex.send({ method: "initialized" });
                     root.requestLimits();
-                } else if (message?.id !== undefined && message.id === root.pendingId) {
+                } else if (root.pendingId !== 0 && message?.id === root.pendingId) {
+                    deadline.stop();
                     root.pendingId = 0;
                     const limits = message.result?.rateLimitsByLimitId?.codex ?? message.result?.rateLimits;
-                    if (limits)
-                        root.windows = [limits.primary, limits.secondary].filter(window => Number.isFinite(window?.usedPercent));
+                    const valid = [limits?.primary, limits?.secondary].filter(window => Number.isFinite(window?.usedPercent));
+                    if (!valid.length) {
+                        root.retry();
+                        return;
+                    }
+                    root.windows = valid;
+                    root.stale = false;
+                    root.retryDelay = 5000;
+                    polling.interval = 5000;
+                    polling.restart();
                 }
             }
         }

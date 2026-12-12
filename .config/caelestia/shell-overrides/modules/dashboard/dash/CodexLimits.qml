@@ -84,6 +84,8 @@ Item {
         Accessible.description: {
             if (!quota)
                 return Tr.tr("Usage unavailable");
+            if (CodexUsage.stale)
+                return Tr.tr("Cached usage, refresh delayed");
             if (!hasReset)
                 return Tr.tr("%1 left, reset time unavailable").arg(usage.text);
             if (fullResetWindow)
@@ -92,6 +94,8 @@ Item {
         }
 
         function resetText(): string {
+            if (CodexUsage.stale)
+                return Tr.tr("Stale");
             if (!hasReset)
                 return "—";
             if (fullResetWindow)
