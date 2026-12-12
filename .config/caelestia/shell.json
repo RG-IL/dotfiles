@@ -13,38 +13,22 @@
         "wallpaperEnabled": true
     },
     "bar": {
+        "activeWindow": {
+            "compact": true,
+            "inverted": false
+        },
         "clock": {
             "background": false,
             "showDate": false,
             "showIcon": true,
             "showSeconds": false
         },
+        "popouts": {
+            "statusIcons": true,
+            "tray": true
+        },
         "scrollActions": {
             "workspaces": true
-        },
-        "workspaces": {
-            "windowIcons": [
-                {
-                    "name": "com.t3tools.T3Code",
-                    "icon": "robot_2"
-                },
-                {
-                    "name": "zen",
-                    "icon": "target"
-                },
-                {
-                    "regex": "^steam_app_2379780$",
-                    "icon": "sports_esports"
-                },
-                {
-                    "regex": "^steam_app_588650$",
-                    "icon": "sports_esports"
-                },
-                {
-                    "regex": "^steam_app_1030300$",
-                    "icon": "sports_esports"
-                }
-            ]
         },
         "statusIcons": [
             {
@@ -64,7 +48,7 @@
                 "id": "kbLayout"
             },
             {
-                "enabled": true,
+                "enabled": false,
                 "id": "network"
             },
             {
@@ -75,9 +59,56 @@
                 "enabled": true,
                 "id": "battery"
             }
-        ]
+        ],
+        "tray": {
+            "background": false,
+            "compact": false
+        },
+        "workspaces": {
+            "activeIndicator": true,
+            "activeTrail": true,
+            "maxWindowIcons": 5,
+            "occupiedBg": false,
+            "perMonitor": true,
+            "showUnoccupied": true,
+            "showWindows": true,
+            "showWindowsOnSpecialWorkspaces": true,
+            "windowIcons": [
+                {
+                    "flags": "",
+                    "icon": "robot_2",
+                    "name": "com.t3tools.T3Code",
+                    "regex": ""
+                },
+                {
+                    "flags": "",
+                    "icon": "target",
+                    "name": "zen",
+                    "regex": ""
+                },
+                {
+                    "flags": "",
+                    "icon": "sports_esports",
+                    "name": "",
+                    "regex": "^steam_app_2379780$"
+                },
+                {
+                    "flags": "",
+                    "icon": "sports_esports",
+                    "name": "",
+                    "regex": "^steam_app_588650$"
+                },
+                {
+                    "flags": "",
+                    "icon": "sports_esports",
+                    "name": "",
+                    "regex": "^steam_app_1030300$"
+                }
+            ]
+        }
     },
     "dashboard": {
+        "resourceUpdateInterval": 1000,
         "showClockSeconds": true,
         "showOnHover": true,
         "showWeather": false
@@ -118,7 +149,9 @@
     },
     "launcher": {
         "actionPrefix": ">",
-        "favouriteApps": [],
+        "enableDangerousActions": true,
+        "favouriteApps": [
+        ],
         "hiddenApps": [
             "qv4l2",
             "thunar-settings",
@@ -132,6 +165,8 @@
             "xfce4-about",
             "com.rtosta.zapzap.nogpu"
         ],
+        "maxShown": 7,
+        "maxWallpapers": 9,
         "menu": {
             "defaultView": true,
             "enabled": true,
@@ -139,8 +174,14 @@
         },
         "showOnHover": false,
         "useFuzzy": {
-            "apps": false
-        }
+            "actions": true,
+            "apps": true,
+            "pickers": true,
+            "schemes": true,
+            "variants": true,
+            "wallpapers": true
+        },
+        "vimKeybinds": false
     },
     "services": {
         "clockFormat": "TwentyFourHour",
@@ -148,7 +189,15 @@
         "visualiserBars": 120,
         "weatherUnits": "Celsius"
     },
+    "sidebar": {
+        "enabled": true,
+        "showOnHover": false
+    },
     "utilities": {
+        "cards": {
+            "keepAwake": true
+        },
+        "enabled": true,
         "quickToggles": [
             {
                 "enabled": true,
