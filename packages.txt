@@ -15,6 +15,7 @@ cliphist
 cmake
 curl
 dbus
+desktop-file-utils
 direnv
 dotnet-runtime
 efibootmgr
@@ -32,6 +33,7 @@ gtk4-layer-shell
 gum
 hyprland
 hyprpicker
+imagemagick
 jq
 keyd
 labwc

@@ -101,7 +101,12 @@ if [[ "$gaming" == true ]]; then
     install_gaming
 fi
 install_compatible_cli
+if ask "Install the optional Zen web-app hook? This runs privileged browser AutoConfig JavaScript for all profiles and disables its script sandbox."; then
+    "$dotfiles_dir/setup/zen/install"
+fi
+python3 "$dotfiles_dir/setup/own-configs.py"
 python3 "$dotfiles_dir/setup/stow-dotfiles.py" "$dotfiles_dir" "$HOME" "$state_home/dotfiles-setup"
+"$dotfiles_dir/setup/link-tools"
 "$HOME/.local/bin/caelestia-shell-update" --setup
 
 # Timezone: Israel. Hardware clock stays UTC, NTP keeps time accurate.
@@ -127,7 +132,7 @@ EOF
 
 sudo systemctl enable --now keyd
 systemctl --user daemon-reload
-systemctl --user enable wl-clip-persist.service ydotool.service tailscale-systray.service kdeconnect.service
+systemctl --user enable ydotool.service kdeconnect.service
 
 # Swap: keep whatever archinstall created; if none, fall back to zram
 if ! swapon --show=NAME --noheadings 2>/dev/null | grep -q .; then
@@ -196,8 +201,12 @@ EOF
     fi
 fi
 
-if ask "Enable the Tailscale service?"; then
+# Preserve the previous answer on a repeated setup.
+if systemctl is-enabled --quiet tailscaled.service || ask "Enable Tailscale and its tray icon?"; then
     sudo systemctl enable --now tailscaled.service
+    systemctl --user enable tailscale-systray.service
+else
+    systemctl --user disable --now tailscale-systray.service
 fi
 if ask "Enable the Proton VPN service?"; then
     sudo systemctl enable --now proton.VPN.service

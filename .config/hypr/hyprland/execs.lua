@@ -2,19 +2,16 @@ local vars = require("variables")
 local fn   = require("utils.functions")
 
 hl.on("hyprland.start", function()
-    -- Restart wl-clip-persist now that the Wayland session env is available
-    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP GDK_WAYLAND_DISABLE")
+    -- Wait for the Wayland environment before starting clipboard processes.
+    hl.exec_cmd([[
+        systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP GDK_WAYLAND_DISABLE &&
+        systemctl --user restart wl-clip-persist.service cliphist@text.service cliphist@image.service
+    ]])
     hl.exec_cmd("dbus-update-activation-environment --systemd GDK_WAYLAND_DISABLE")
-    hl.exec_cmd("systemctl --user reset-failed wl-clip-persist || true")
-    hl.exec_cmd("systemctl --user restart wl-clip-persist")
 
     -- Keyring and auth
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
-
-    -- Clipboard history
-    hl.exec_cmd("wl-paste --type text --watch cliphist store")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store")
 
     -- Auto delete trash 30 days old
     hl.exec_cmd("trash-empty 30")
@@ -23,10 +20,6 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("hyprctl setcursor " .. vars.cursorTheme .. " " .. vars.cursorSize)
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. vars.cursorTheme)
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. vars.cursorSize)
-
-    -- Location provider and night light
-    hl.exec_cmd("/usr/lib/geoclue-2.0/demos/agent")
-    hl.exec_cmd("sleep 1 && gammastep")
 
     -- Forward bluetooth media commands to MPRIS
     hl.exec_cmd("mpris-proxy")

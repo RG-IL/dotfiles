@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Type only plain text into the window that invoked this shortcut."""
+import json
+import subprocess
+import time
+
+def active():
+    if json.loads(subprocess.check_output(["hyprctl", "-j", "locked"])).get("locked") is not False:
+        return None
+    window = json.loads(subprocess.check_output(["hyprctl", "-j", "activewindow"]))
+    return window.get("address")
+
+target = active()
+if not target:
+    raise SystemExit(1)
+history = subprocess.check_output(["cliphist", "list"]).splitlines()
+if not history:
+    raise SystemExit(0)
+entry, _, preview = history[0].partition(b"\t")
+if not entry.isdigit() or preview.startswith(b"[[ binary data"):
+    raise SystemExit(0)
+data = subprocess.check_output(["cliphist", "decode", entry])
+text = data.decode("utf-8")
+if not text or not all(c.isprintable() for c in text):
+    raise SystemExit("Only single-line plain text can be typed")
+time.sleep(0.5)
+if target == active():
+    subprocess.run(["ydotool", "type", "-d", "1", "-f", "-"], input=data, check=True)

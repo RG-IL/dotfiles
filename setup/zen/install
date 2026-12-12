@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=/opt/zen-browser-bin
+src=$(dirname "$(realpath "$0")")
+prefs=$root/defaults/pref
+if ! command -v zen-browser >/dev/null || [[ ! -d $prefs ]] ||
+    ! grep -qx 'Name=Zen' "$root/application.ini" ||
+    ! grep -Eq '^Version=1\.26(b|\.|$)' "$root/application.ini"; then
+    echo 'Untested Zen build. Keeping standard browser windows.'
+    exit 0
+fi
+for file in "$prefs"/*.js; do
+    if [[ $file != "$prefs/zen-youtube.js" ]] && grep -Fq general.config.filename "$file"; then
+        echo 'Existing browser AutoConfig preserved.'
+        exit 0
+    fi
+done
+for file in "$root/zen-youtube.cfg" "$prefs/zen-youtube.js"; do
+    if [[ -L $file || -e $file ]] && ! cmp -s "$file" "$src/${file##*/}"; then
+        echo "Keeping existing $file"
+        exit 0
+    fi
+done
+sudo install -m644 "$src/zen-youtube.cfg" "$root/zen-youtube.cfg"
+sudo install -m644 "$src/zen-youtube.js" "$prefs/zen-youtube.js"

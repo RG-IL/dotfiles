@@ -1,0 +1,9 @@
+[Unit]
+Description=Record %i clipboard history for Hyprland
+PartOf=hyprland-session.target
+After=wl-clip-persist.service
+
+[Service]
+ExecStart=/usr/bin/wl-paste --type %i --watch cliphist store
+Restart=on-failure
+RestartSec=2

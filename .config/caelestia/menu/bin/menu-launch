@@ -7,6 +7,7 @@ set -euo pipefail
 if (( $# == 2 )) &&
     [[ $1 == webapp && $2 =~ ^https?:// ]] &&
     command -v zen-browser >/dev/null &&
+    grep -sFq '"general.config.filename", "zen-youtube.cfg"' /opt/zen-browser-bin/defaults/pref/zen-youtube.js &&
     grep -sFq 'about:blank#caelestia-webapp=' /opt/zen-browser-bin/zen-youtube.cfg; then
     encoded_url=$(jq -nr --arg url "$2" '$url | @uri')
     exec setsid zen-browser --blank-window "about:blank#caelestia-webapp=$encoded_url"
