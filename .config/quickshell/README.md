@@ -12,7 +12,9 @@ Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia**
 
 Use `caelestia-shell-update --daily` to stage published daily without a package upgrade, including a deliberate retry after rollback. Use `caelestia-shell-pr --preview-cleanup` to list unreferenced builds. Successful activation cleans those builds while retaining the active, previous and prepared releases and their bases.
 
-Routine updates skip only Paru’s development lookup for quickshell-git. New stable releases keep the full check. The dashboard-baseline file records reviewed upstream originals. When a hash changes, reconcile the displayed diff with your override and update the baseline using the new original’s commit and SHA-256.
+The menu and interactive Zsh `caelestia update` skip Paru’s development lookup for quickshell-git during routine upgrades. New stable shell releases keep the full lookup in the menu. After Paru upgrades packages, `setup/caelestia-update/paru` checks Quickshell against the loaded Qt version before the CLI runs its hooks. If the check fails, it rebuilds quickshell-git once and checks again. A failed repair stops the update before shell activation. Direct Paru and pacman commands bypass this wrapper.
+
+The dashboard-baseline file records reviewed upstream originals. When a hash changes, reconcile the displayed diff with your override and update the baseline using the new original’s commit and SHA-256.
 
 On a new stable release, the updater checks that official `main` contains the release and trial-merges that `main` commit into the fork's `daily`. If there are conflicts, it lists the files and sends a desktop notification. A clean merge is built and tested in an isolated Wayland session before the updater pushes it and activates the shell. Each build records the fork commit and the release that triggered it.
 

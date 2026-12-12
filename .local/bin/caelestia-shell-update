@@ -43,19 +43,11 @@ run_official_update() (
     official_cli=$(command -v caelestia)
     hook_bin=$(mktemp -d)
     trap 'rm -rf -- "$hook_bin"' EXIT
-    # Paru still considers ordinary AUR package versions. Release updates also
-    # check the development source, which can take longer than Paru's timeout.
-    if [[ ${1:-} == routine ]] && command -v paru >/dev/null; then
-        export CAELESTIA_PARU
-        CAELESTIA_PARU=$(command -v paru)
-        cat > "$hook_bin/paru" <<'EOF'
-#!/usr/bin/env bash
-if [[ ${1:-} == -Syu ]]; then
-    set -- "$@" --ignoredevel quickshell-git
-fi
-exec "$CAELESTIA_PARU" "$@"
-EOF
-        chmod +x "$hook_bin/paru"
+    if command -v paru >/dev/null; then
+        export CAELESTIA_PARU CAELESTIA_ROUTINE=0
+        CAELESTIA_PARU=$(type -P paru)
+        if [[ ${1:-} == routine ]]; then CAELESTIA_ROUTINE=1; fi
+        ln -s "$script_dir/../../setup/caelestia-update/paru" "$hook_bin/paru"
     fi
     # The updater restarts Caelestia after the new fork build passes validation.
     cat > "$hook_bin/caelestia" <<'EOF'

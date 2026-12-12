@@ -11,7 +11,7 @@ touch "$XDG_DATA_HOME/wispr-flow/Wispr-Flow-Edge-Glow.AppImage"
 cat > "$tmp/bin/caelestia" <<'MOCK'
 #!/bin/bash
 echo "$*" >> "$HOME/log"
-[[ ${1:-} != update || ${2:-} == --help ]] || paru -Syu
+[[ ${1:-} != update || ${2:-} == --help ]] || paru -Syu "${@:2}"
 MOCK
 for name in paru python3; do
     cat > "$tmp/bin/$name" <<'MOCK'
@@ -19,6 +19,22 @@ for name in paru python3; do
 echo "${0##*/} $*" >> "$HOME/log"
 MOCK
 done
+cat > "$tmp/bin/quickshell" <<'MOCK'
+#!/bin/bash
+echo "qs $*" >> "$HOME/log"
+[[ ! -f "$HOME/broken" ]]
+MOCK
+cat > "$tmp/bin/pacman" <<'MOCK'
+#!/bin/bash
+[[ "$*" == "-Qq quickshell-git" ]]
+MOCK
+cat >> "$tmp/bin/paru" <<'MOCK'
+if [[ $1 == -Syu && -f $HOME/upgrade-failed ]]; then exit 1; fi
+if [[ $1 == -S ]]; then
+    [[ ! -f $HOME/fail ]] || exit 1
+    if [[ ! -f $HOME/still-broken ]]; then rm -f "$HOME/broken"; fi
+fi
+MOCK
 chmod +x "$tmp/bin/"*
 source "$root/.local/bin/caelestia-shell-update"
 run_official_update routine
@@ -27,15 +43,40 @@ zsh -f -c 'source "$1"; caelestia update; caelestia update --help; caelestia she
 sed "s|$root/.local/bin/../../setup|setup|g" "$tmp/log" > "$tmp/actual"
 diff -u "$tmp/actual" - <<'EXPECTED'
 update --noconfirm
-paru -Syu --ignoredevel quickshell-git
+paru -Syu --noconfirm --ignoredevel quickshell-git
+qs --private-check-compat
 python3 setup/wispr-flow.py
 update --noconfirm
-paru -Syu
+paru -Syu --noconfirm
+qs --private-check-compat
 python3 setup/wispr-flow.py
 update
-paru -Syu
+paru -Syu --ignoredevel quickshell-git
+qs --private-check-compat
 python3 setup/wispr-flow.py
 update --help
 shell
 EXPECTED
-echo 'Update entry points passed'
+touch "$tmp/upgrade-failed"
+: > "$tmp/log"
+if run_official_update routine; then exit 1; fi
+if grep -Eq '^(qs |python3 |paru -S )' "$tmp/log"; then exit 1; fi
+rm "$tmp/upgrade-failed"
+for scenario in repaired fail still-broken; do
+    : > "$tmp/log"
+    touch "$tmp/broken" "$tmp/$scenario"
+    if run_official_update routine 2>"$tmp/errors"; then
+        [[ $scenario == repaired && ! -e $tmp/broken ]]
+    else
+        [[ $scenario != repaired ]]
+        grep -q 'repair failed' "$tmp/errors"
+        if grep -q python3 "$tmp/log"; then exit 1; fi
+    fi
+    [[ $(grep -cx 'paru -S --rebuild --noconfirm quickshell-git' "$tmp/log") == 1 ]]
+    rm -f "$tmp/$scenario"
+done
+: > "$tmp/log"
+touch "$tmp/broken"
+zsh -f -c 'source "$1"; caelestia update' _ "$root/.config/zsh/aliases.zsh"
+grep -qx 'paru -S --rebuild quickshell-git' "$tmp/log"
+echo 'Update entry points and Qt repair passed'

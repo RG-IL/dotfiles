@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Only on PATH during Caelestia updates. Check Qt before CLI restart hooks run.
+set -euo pipefail
+real_paru=${CAELESTIA_PARU:?Missing the original Paru executable}
+if [[ ${1:-} != -Syu ]]; then
+    exec "$real_paru" "$@"
+fi
+
+options=()
+for arg in "$@"; do
+    if [[ $arg == --noconfirm ]]; then options+=(--noconfirm); fi
+done
+if [[ ${CAELESTIA_ROUTINE:-} == 1 ]]; then
+    set -- "$@" --ignoredevel quickshell-git
+fi
+"$real_paru" "$@"
+
+# Quickshell compares its compiled Qt version with the loaded runtime.
+# An Arch package revision bump alone does not require a rebuild.
+if quickshell --private-check-compat; then
+    exit 0
+fi
+pacman -Qq quickshell-git >/dev/null || {
+    echo 'Quickshell compatibility check failed and quickshell-git is not installed.' >&2
+    exit 1
+}
+echo 'Quickshell failed its Qt check. Rebuilding quickshell-git once.'
+if ! "$real_paru" -S --rebuild "${options[@]}" quickshell-git ||
+    ! quickshell --private-check-compat; then
+    echo 'Quickshell repair failed. Keep the shell running and check the build output before restarting.' >&2
+    exit 1
+fi
