@@ -8,7 +8,11 @@
 
 ## Update and restart
 
-Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia** runs `caelestia update --noconfirm` for packages and dotfiles. It syncs the fork only when Caelestia publishes a new stable release.
+Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia** runs `caelestia update --noconfirm` for packages and dotfiles. It also fetches published daily and compares it with the active build. A newer descendant can be installed even when the official release is unchanged. Existing interface-only edits can reuse native modules. Native changes trigger a build. Local uncommitted work is never published by this check. A manual prepared build or rollback takes priority.
+
+Use `caelestia-shell-update --daily` to stage published daily without a package upgrade, including a deliberate retry after rollback. Use `caelestia-shell-pr --preview-cleanup` to list unreferenced builds. Successful activation cleans those builds while retaining the active, previous and prepared releases and their bases.
+
+Routine updates skip only Paru’s development lookup for quickshell-git. New stable releases keep the full check. The dashboard-baseline file records reviewed upstream originals. When a hash changes, reconcile the displayed diff with your override and update the baseline using the new original’s commit and SHA-256.
 
 On a new stable release, the updater checks that official `main` contains the release and trial-merges that `main` commit into the fork's `daily`. If there are conflicts, it lists the files and sends a desktop notification. A clean merge is built and tested in an isolated Wayland session before the updater pushes it and activates the shell. Each build records the fork commit and the release that triggered it.
 
@@ -22,3 +26,9 @@ Press **Ctrl+Super+Alt+R** to activate manually prepared builds such as local
 QML edits. Run `caelestia-shell-pr --rollback` to return to the previous build.
 If a system package upgrade breaks the shell, `caelestia-shell-update --rebuild`
 prepares a repair for manual activation.
+
+If packages changed while a build was waiting for activation, the updater
+checks it again in isolation before switching. A failed check leaves the
+running shell in place. Run `~/dotfiles/setup/tests/run` to exercise setup,
+update, recovery and launcher behavior without upgrading the machine.
+Pass a shell checkout path as the first argument to test a different branch.

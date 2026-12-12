@@ -159,122 +159,177 @@ activate_shell_update() (
     printf 'Caelestia is active at %s.\n' "$(shell_build_revision "$1")"
 )
 
+# All pointer reads and validation happen under activation.lock. Freshness is
+# measured against the installed package set, independent of the Git revision.
+ensure_shell_valid() {
+    local target=$1 state
+    state=$(shell_package_state) || return 1
+    if validate_prepared_shell "$target" "$state" 2>/dev/null; then
+        return 0
+    fi
+    shell_build_revision "$target" >/dev/null || return 1
+    recheck_shell_startup "$target" "$state" || {
+        echo "Startup check failed for $target. Run caelestia-shell-update --rebuild to repair it." >&2
+        return 1
+    }
+}
+
+fetch_daily() {
+    git -C "$1" fetch --no-tags origin "refs/heads/$2" >&2 || return 1
+    git -C "$1" rev-parse --verify 'FETCH_HEAD^{commit}'
+}
+
+# Output a plan. Only an official release transition may merge upstream.
+resolve_shell_target() {
+    local -n plan=$1
+    local repo=$2 branch=$3 tag=$4 commit=$5 mode=$6
+    local active prepared previous selected active_rev
+    active=$(readlink -e "$shell_config" || true)
+    prepared=$(readlink -e "$shell_deploy/prepared" || true)
+    previous=$(readlink -e "$shell_deploy/previous" || true)
+    plan[mode]=$mode
+    plan[active]=$active
+    plan[prepared]=$prepared
+    plan[release]="$tag $commit"
+    plan[action]=stop
+    case "$mode" in
+        --apply-overrides|--rebuild)
+            selected=${prepared:-$active}
+            shell_ready "$selected" || { echo 'No installed build to customize or repair.' >&2; return 1; }
+            plan[revision]=$(shell_build_revision "$selected")
+            plan[release]=$(cat "$selected/.upstream-release" 2>/dev/null || true)
+            plan[action]=rebuild
+            if [[ $mode == --apply-overrides ]]; then
+                plan[base]=$selected
+                if [[ -f $selected/.base-build ]]; then
+                    plan[base]="$shell_deploy/releases/$(<"$selected/.base-build")"
+                fi
+                plan[action]=overlay
+            fi
+            return ;;
+        --setup)
+            if shell_ready "$active"; then
+                ensure_shell_valid "$active"
+                return
+            fi
+            plan[action]=install
+            return ;;
+    esac
+    if ! shell_ready "$active"; then
+        echo 'No active build. Run caelestia-shell-update --setup first.' >&2
+        return 1
+    fi
+    active_rev=$(shell_build_revision "$active")
+    if shell_matches_release "$active" "$repo" "$tag" "$commit" "$active_rev" ||
+        { shell_ready "$previous" && shell_matches_release "$previous" "$repo" "$tag" "$commit" "$(shell_build_revision "$previous")"; }; then
+        if [[ -n $mode ]]; then
+            plan[action]=daily
+        elif [[ -n $prepared ]]; then
+            ensure_shell_valid "$prepared"
+        fi
+    elif [[ $mode == --noconfirm ]]; then
+        plan[action]=merge
+    else
+        echo "Use Update → Caelestia to synchronize $tag." >&2
+        [[ -z $mode ]] || return 1
+    fi
+}
+
+# Called after package upgrades, even on the no-change and rollback paths.
+# Preserve a manual candidate, including one staged while packages changed.
+refresh_shell_state() {
+    local active=$1 current
+    if [[ $(readlink -e "$shell_config" || true) != "$active" ]]; then
+        echo 'The active shell changed. Retry the update.' >&2
+        return 1
+    fi
+    if [[ -L $shell_deploy/prepared ]]; then
+        current=$(readlink -e "$shell_deploy/prepared") || return 1
+        ensure_shell_valid "$current" || return 1
+        echo 'Prepared build validated. Activate it with Ctrl+Super+Alt+R.'
+    fi
+}
+
+build_shell_base() {
+    local repo=$1 scratch=$2 revision=$3 base=$4 release=$5
+    local -a version=()
+    if [[ -n $release ]]; then
+        version=(-DVERSION="${release%% *}")
+    fi
+    if [[ ! -f "$scratch/source/.git" ]]; then
+        git -C "$repo" worktree add --detach "$scratch/source" "$revision"
+    fi
+    cmake -S "$scratch/source" -B "$scratch/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$base" -DINSTALL_QSCONFDIR=. \
+        -DINSTALL_QMLDIR=build/qml -DINSTALL_LIBDIR=build/lib "${version[@]}"
+    cmake --build "$scratch/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+    cmake --install "$scratch/build"
+}
+
+apply_shell_overrides() {
+    local repo=$1 base=$2 scratch=$3 revision=$4
+    local -n overlay_path=$5
+    local -a overrides=()
+    check_dashboard_overrides "$repo" "$base" || exit 1
+    if [[ -d "$shell_overrides" ]]; then
+        (
+            cd -- "$shell_overrides"
+            find -L . -type f \( -path './shell.qml' -o \( \
+                \( -path './components/*' -o -path './modules/*' -o -path './services/*' -o -path './daemons/*' -o -path './utils/*' \) \
+                \( -name '*.qml' -o -name '*.js' -o -name '*.mjs' \) \) \) -print0
+        ) > "$scratch/overrides"
+        mapfile -d '' -t overrides < "$scratch/overrides"
+    fi
+    if (( ${#overrides[@]} )); then
+        overlay_path=$(mktemp -d "$shell_deploy/releases/${revision:0:12}.overrides.XXXXXXXX")
+        cp -a --reflink=auto -- "$base/." "$overlay_path"
+        (cd -- "$shell_overrides" && cp -L --parents -- "${overrides[@]}" "$overlay_path")
+        printf '%s\n' "${base##*/}" > "$overlay_path/.base-build"
+    fi
+}
+
+# The caller holds activation.lock until publication has been recorded.
+publish_validated_build() {
+    local -n plan=$1
+    local repo=$2 branch=$3 revision=$4 daily_revision=$5 release=$6 package_state=$7 new_base=$8
+    local active=${plan[active]} upstream_release=${plan[release]} action=${plan[action]} mode=${plan[mode]}
+    if [[ $(readlink -e "$shell_config" || true) != "$active" ||
+        $(readlink -e "$shell_deploy/prepared" || true) != "${plan[prepared]}" ]]; then
+        echo 'Deployment changed during preparation. Retry.' >&2
+        exit 1
+    fi
+    recheck_shell_startup "$release" "$package_state" || exit 1
+    if [[ -n "$upstream_release" && ! -f "$release/.upstream-release" ]]; then
+        printf '%s\n' "$upstream_release" > "$release/.upstream-release"
+    fi
+    if [[ -n "$daily_revision" ]]; then
+        publish_daily "$daily_revision" "$revision"
+    fi
+    if [[ $action == daily ]]; then
+        if [[ $(git -C "$repo" branch --show-current) == "$branch" && -z $(git -C "$repo" status --porcelain) ]] &&
+            git -C "$repo" merge-base --is-ancestor HEAD "$revision"; then
+            git -C "$repo" merge --ff-only "$revision"
+        fi
+    fi
+    if [[ -n $new_base && $release != "$new_base" ]]; then
+        touch "$new_base/.overlay-base"
+    fi
+    publish_shell "$release" "$mode" || exit 1
+}
+
+# A transaction owns its temporary worktree and unpublished directories.
 prepare_shell() (
     local repo=$1 branch=$2 release_tag=$3 release_revision=$4 mode=$5
-    local prepared active previous candidate candidate_revision revision package_state
-    local cached="" fallback="" upstream_release="" scratch base="" release="" new_base="" new_overlay="" daily_revision=""
-    local -a candidates
-    local -a overrides=() version_option=()
+    local -A target=()
+    local active action revision daily_revision="" upstream_release base="" new_base="" new_overlay="" release scratch package_state
     mkdir -p -- "$shell_deploy/releases"
     exec {publish_lock}>"$shell_deploy/activation.lock"
     flock "$publish_lock"
-    prepared=$(readlink -e -- "$shell_deploy/prepared" || true)
-    active=$(readlink -e -- "$shell_config" || true)
-    previous=$(readlink -e -- "$shell_deploy/previous" || true)
-    candidates=("$prepared" "$active" "$previous")
-    if [[ "$mode" == --noconfirm ]]; then
-        candidates=("$active" "$prepared" "$previous")
-    fi
-    for candidate in "${candidates[@]}"; do
-        shell_ready "$candidate" || continue
-        candidate_revision=$(shell_build_revision "$candidate") || continue
-        fallback=${fallback:-$candidate}
-        if [[ "$mode" == --apply-overrides ]] ||
-            shell_matches_release "$candidate" "$repo" "$release_tag" "$release_revision" "$candidate_revision"; then
-            cached=$candidate
-            break
-        fi
-    done
-
-    if [[ "$mode" == --apply-overrides ]]; then
-        if [[ -z "$cached" ]]; then
-            printf 'Install Caelestia before applying shell overrides.\n' >&2
-            exit 1
-        fi
-        base=$cached
-        if [[ -f "$cached/.base-build" ]]; then
-            base="$shell_deploy/releases/$(<"$cached/.base-build")"
-        fi
-        if ! shell_ready "$base"; then
-            printf 'The original build for these overrides is unavailable.\n' >&2
-            exit 1
-        fi
-    elif [[ -n "$cached" ]]; then
-        upstream_release="$release_tag $release_revision"
-        if [[ "$mode" == --noconfirm ]]; then
-            if [[ ! -f "$cached/.upstream-release" ]]; then
-                printf '%s\n' "$upstream_release" > "$cached/.upstream-release"
-            fi
-            flock -u "$publish_lock"
-            run_official_update
-            if [[ "$cached" == "$active" || "$cached" == "$previous" ]]; then
-                printf 'Release %s has already been installed.\n' "$release_tag"
-                return
-            fi
-            flock "$publish_lock"
-        fi
-    elif [[ "$mode" == --rebuild && -n "$fallback" ]]; then
-        cached=$fallback
-    elif [[ -z "$mode" ]]; then
-        printf 'Use Update → Caelestia to synchronize and install %s.\n' "$release_tag"
-        return
-    else
-        flock -u "$publish_lock"
-        git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
-        revision=$(git -C "$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
-        flock "$publish_lock"
-        if [[ "$mode" == --noconfirm ]]; then
-            daily_revision=$revision
-            upstream_release="$release_tag $release_revision"
-        elif git -C "$repo" merge-base --is-ancestor "$release_revision" "$revision"; then
-            upstream_release="$release_tag $release_revision"
-            printf 'Preparing origin/%s at %s for %s.\n' "$branch" "$revision" "$release_tag"
-        elif [[ "$mode" == --setup && -z "$fallback" ]]; then
-            if ! upstream_release=$(previous_daily_release "$repo" "$revision" "$release_tag"); then
-                printf 'Could not identify a stable release in origin/%s.\n' "$branch" >&2
-                exit 1
-            fi
-            printf 'Preparing origin/%s at %s for %s while %s is pending.\n' \
-                "$branch" "$revision" "${upstream_release%% *}" "$release_tag"
-        else
-            printf 'Waiting for %s to reach origin/%s.\n' "$release_tag" "$branch"
-            cached=$fallback
-            if [[ -z "$cached" ]]; then
-                if [[ "$mode" == --setup || "$mode" == --rebuild ]]; then
-                    exit 1
-                fi
-                return
-            fi
-        fi
-    fi
-    if [[ -n "$cached" && "$mode" != --apply-overrides && "$mode" != --rebuild ]]; then
-        package_state=$(shell_package_state) || exit 1
-        if ! validate_prepared_shell "$cached" "$package_state" &&
-            ! recheck_shell_startup "$cached" "$package_state"; then
-            printf 'Could not validate the existing build. Run caelestia-shell-update --rebuild to rebuild it.\n' >&2
-            exit 1
-        fi
-        if [[ -n "$upstream_release" ]]; then
-            if [[ ! -f "$cached/.upstream-release" ]]; then
-                printf '%s\n' "$upstream_release" > "$cached/.upstream-release"
-            fi
-            printf 'A shell build already exists for %s.\n' "$release_tag"
-            if [[ "$cached" != "$active" ]]; then
-                publish_shell "$cached" "$mode"
-                if [[ "$mode" == --noconfirm ]]; then
-                    flock -u "$publish_lock"
-                    activate_shell_update "$cached"
-                fi
-            fi
-        fi
-        return
-    fi
-    if [[ -n "$cached" ]]; then
-        revision=$(shell_build_revision "$cached")
-        if [[ -z "$upstream_release" && -f "$cached/.upstream-release" ]]; then
-            upstream_release=$(<"$cached/.upstream-release")
-        fi
-    fi
+    resolve_shell_target target "$@"
+    action=${target[action]}
+    active=${target[active]}
+    upstream_release=${target[release]}
+    [[ $action != stop ]] || return 0
     flock -u "$publish_lock"
 
     scratch=$(mktemp -d)
@@ -288,14 +343,52 @@ prepare_shell() (
     }
     trap cleanup EXIT
 
-    if [[ -n "$daily_revision" ]]; then
+    case $action in
+        daily|merge|install) revision=$(fetch_daily "$repo" "$branch") ;;
+        overlay|rebuild) revision=${target[revision]}; base=${target[base]:-} ;;
+    esac
+    if [[ $action == install ]] && ! git -C "$repo" merge-base --is-ancestor "$release_revision" "$revision"; then
+        upstream_release=$(previous_daily_release "$repo" "$revision" "$release_tag")
+        echo "Using ${upstream_release%% *} until daily includes $release_tag."
+    elif [[ $action == merge ]]; then
+        daily_revision=$revision
         git -C "$repo" worktree add --detach "$scratch/source" "$daily_revision"
         merge_official_main "$scratch/source" "$release_revision" "$release_tag"
         revision=$(git -C "$scratch/source" rev-parse --verify HEAD)
-        run_official_update
     fi
-    package_state=$(shell_package_state) || exit 1
 
+    if [[ $mode == --noconfirm ]]; then
+        if [[ $action == daily ]]; then
+            run_official_update routine
+        else
+            run_official_update
+        fi
+        flock "$publish_lock"
+        refresh_shell_state "$active"
+        [[ ! -L $shell_deploy/prepared ]] || return 0
+        flock -u "$publish_lock"
+    fi
+    if [[ $action == daily ]]; then
+        local active_revision
+        active_revision=$(shell_build_revision "$active")
+        printf 'Active: %s (%s)\nAvailable: %s (%s)\n' "${active_revision:0:12}" \
+            "$(cat "$active/.upstream-release" 2>/dev/null || echo legacy)" "${revision:0:12}" "$release_tag"
+        if [[ $mode == --noconfirm && -f $shell_deploy/rollback ]]; then
+            printf 'Rolled back from: %s. Retry with caelestia-shell-update --daily.\n' "$(<"$shell_deploy/rollback")"
+            return 0
+        fi
+        [[ $revision != "$active_revision" ]] || { echo "Release $release_tag is current."; return 0; }
+        if [[ -n ${target[prepared]} ]]; then
+            echo 'Activate your pending build before preparing daily.'
+            return 0
+        fi
+        if ! git -C "$repo" merge-base --is-ancestor "$active_revision" "$revision" ||
+            ! git -C "$repo" merge-base --is-ancestor "$release_revision" "$revision"; then
+            echo 'Published daily is behind or diverged. Keeping the active build.' >&2
+            return 1
+        fi
+    fi
+    package_state=$(shell_package_state)
     if [[ -n "$daily_revision" && "$revision" == "$(shell_build_revision "$active" || true)" ]]; then
         flock "$publish_lock"
         if [[ $(readlink -e -- "$shell_config") == "$active" ]] &&
@@ -309,19 +402,11 @@ prepare_shell() (
     fi
 
     if [[ -z "$base" ]]; then
-        if [[ -n "$upstream_release" ]]; then
-            version_option=(-DVERSION="${upstream_release%% *}")
-        fi
         new_base=$(mktemp -d "$shell_deploy/releases/${revision:0:12}.XXXXXXXX")
         base=$new_base
-        if [[ ! -f "$scratch/source/.git" ]]; then
-            git -C "$repo" worktree add --detach "$scratch/source" "$revision"
+        if [[ $action != daily ]] || ! reuse_shell_native "$repo" "$active" "$revision" "$base"; then
+            build_shell_base "$repo" "$scratch" "$revision" "$base" "$upstream_release"
         fi
-        cmake -S "$scratch/source" -B "$scratch/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$base" -DINSTALL_QSCONFDIR=. \
-            -DINSTALL_QMLDIR=build/qml -DINSTALL_LIBDIR=build/lib "${version_option[@]}"
-        cmake --build "$scratch/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
-        cmake --install "$scratch/build"
         printf '%s\n' "$revision" > "$base/.revision"
     fi
     if ! shell_ready "$base"; then
@@ -329,36 +414,16 @@ prepare_shell() (
         exit 1
     fi
 
-    release=$base
-    if [[ -d "$shell_overrides" ]]; then
-        (
-            cd -- "$shell_overrides"
-            find -L . -type f \( -path './shell.qml' -o \( \
-                \( -path './components/*' -o -path './modules/*' -o -path './services/*' -o -path './daemons/*' -o -path './utils/*' \) \
-                \( -name '*.qml' -o -name '*.js' -o -name '*.mjs' \) \) \) -print0
-        ) > "$scratch/overrides"
-        mapfile -d '' -t overrides < "$scratch/overrides"
-    fi
-    if (( ${#overrides[@]} )); then
-        new_overlay=$(mktemp -d "$shell_deploy/releases/${revision:0:12}.overrides.XXXXXXXX")
-        release=$new_overlay
-        cp -a --reflink=auto -- "$base/." "$release"
-        (cd -- "$shell_overrides" && cp -L --parents -- "${overrides[@]}" "$release")
-        printf '%s\n' "${base##*/}" > "$release/.base-build"
-    elif [[ "$mode" == --apply-overrides && "$base" == "$cached" ]]; then
+    apply_shell_overrides "$repo" "$base" "$scratch" "$revision" new_overlay
+    release=${new_overlay:-$base}
+    if [[ -z $new_overlay && $mode == --apply-overrides && $base == "${target[prepared]:-$active}" ]]; then
         printf 'No override files in %s.\n' "$shell_overrides"
-        return
+        return 0
     fi
 
     flock "$publish_lock"
-    recheck_shell_startup "$release" "$package_state" || exit 1
-    if [[ -n "$upstream_release" && ! -f "$release/.upstream-release" ]]; then
-        printf '%s\n' "$upstream_release" > "$release/.upstream-release"
-    fi
-    if [[ -n "$daily_revision" ]]; then
-        publish_daily "$daily_revision" "$revision"
-    fi
-    publish_shell "$release" "$mode" || exit 1
+    target[release]=$upstream_release
+    publish_validated_build target "$repo" "$branch" "$revision" "$daily_revision" "$release" "$package_state" "$new_base"
     new_base=""
     new_overlay=""
     if [[ "$mode" == --noconfirm ]]; then
@@ -366,6 +431,8 @@ prepare_shell() (
         activate_shell_update "$release"
     fi
 )
+
+stop_shell() { /usr/bin/caelestia shell -k; }
 
 start_shell() (
     local target=$1
@@ -375,3 +442,82 @@ start_shell() (
     qs -c caelestia -n -d || exit $?
     timeout 3 qs -c caelestia ipc show >/dev/null
 )
+
+# Protect all reachable native bases, including those behind an overlay.
+prune_shell_builds() (
+    local directory="$shell_deploy/releases" link path ref revision
+    local -A keep=()
+    local -a obsolete=()
+    exec {prune_lock}>"$shell_deploy/update.lock"
+    flock -n "$prune_lock" || exit 0
+    for link in "$shell_config" "$shell_deploy/previous" "$shell_deploy/prepared"; do
+        [[ -L $link || -e $link ]] || continue
+        path=$(readlink -e "$link") || exit 1
+        while [[ -z ${keep[$path]:-} ]]; do
+            [[ ${path%/*} == "$directory" ]] || exit 1
+            keep[$path]=1
+            [[ -f $path/.base-build ]] || break
+            ref=$(<"$path/.base-build")
+            [[ $ref =~ ^[[:xdigit:]]{12}\.[[:alnum:]]{8}$ ]] || exit 1
+            path="$directory/$ref"
+            [[ -d $path && ! -L $path ]] || exit 1
+        done
+    done
+    for path in "$directory"/*; do
+        [[ -z ${keep[$path]:-} && ! -L $path && ( -f $path/.startup-checked || -f $path/.overlay-base ) ]] || continue
+        [[ ${path##*/} =~ ^[[:xdigit:]]{12}\.(overrides\.)?[[:alnum:]]{8}$ ]] || continue
+        revision=$(shell_build_revision "$path") || continue
+        [[ ${path##*/} == "${revision:0:12}."* ]] || continue
+        shell_ready "$path" || continue
+        obsolete+=("$path")
+    done
+    (( ${#obsolete[@]} )) || exit 0
+    printf 'Unreferenced shell build: %s\n' "${obsolete[@]}"
+    [[ ${1:-} == --preview ]] || rm -rf --one-file-system -- "${obsolete[@]}"
+)
+
+check_dashboard_overrides() {
+    local repo=$1 base=$2 baseline hash file actual
+    local record="$shell_overrides/dashboard-baseline"
+    [[ -f $record ]] || return 0
+    while read -r baseline hash file; do
+        [[ -f "$shell_overrides/$file" ]] || continue
+        actual=$(sha256sum < "$base/$file") || return 1
+        if [[ ${actual%% *} != "$hash" ]]; then
+            printf 'Review %s before applying your dashboard override (base %s).\n' "$file" "$baseline" >&2
+            git -C "$repo" show "$baseline:$file" | diff -u - "$base/$file" >&2 || true
+            printf 'Reconcile both files, then update %s with the reviewed revision and SHA-256.\n' "$record" >&2
+            return 1
+        fi
+    done < "$record"
+}
+
+# Daily-only QML or menu changes can share the installed native modules.
+reuse_shell_native() {
+    local repo=$1 active=$2 target=$3 dest=$4 from path changes
+    local base=$active
+    if [[ -f $active/.base-build ]]; then
+        base="$shell_deploy/releases/$(<"$active/.base-build")"
+    fi
+    [[ ! -e $base/.local-changes ]] || return 1
+    from=$(shell_build_revision "$base") || return 1
+    shell_ready "$base" || return 1
+    changes=$(git -C "$repo" diff --no-renames --name-only "$from" "$target") || return 1
+    while IFS= read -r path; do
+        case "$path" in
+            modules/*.qml|modules/*.js|services/*.qml|components/*.qml|assets/menu/bin/*|assets/menu/menu.jsonc) ;;
+            *) return 1 ;;
+        esac
+        [[ -f $base/$path && ! -L $base/$path ]] || return 1
+        [[ $(git -C "$repo" ls-tree "$target" -- "$path") =~ ^100(644|755)[[:space:]] ]] || return 1
+    done <<< "$changes"
+    cp -a --reflink=auto "$base/." "$dest/" || exit 1
+    while IFS= read -r path; do
+        git -C "$repo" show "$target:$path" > "$dest/$path" || exit 1
+        if [[ $path == assets/menu/bin/* ]]; then
+            chmod 755 "$dest/$path" || exit 1
+        fi
+    done <<< "$changes"
+    rm -f "$dest/.startup-checked" "$dest/.packages"
+    printf 'Reusing native modules for daily interface changes.\n'
+}

@@ -19,6 +19,6 @@ To reuse an existing glow-enabled AppImage, pass it to the installer:
 
 You can also set `WISPR_FLOW_APPIMAGE` before running setup to use that file.
 
-A user timer checks the Linux project's releases daily. It verifies the release AppImage's SHA-256 digest, carries over the bundled glow, and replaces the installed AppImage after verifying the rebuilt file. Restart Wispr Flow to use an installed update.
+**Update → Caelestia** checks Wispr Flow after the package upgrade, including on days without a new shell release. It checks both the upstream digest and the local bridge, meter and bus configuration. Only a changed combination needs repacking. No separate daily timer is required.
 
-Run `update-wispr-flow` for a manual check. See `journalctl --user -u wispr-flow-update.service` for background update results. If a new release changes the launcher format, the updater keeps the installed version and reports the error in the journal.
+The installed renderer and its libraries survive updates. A supplied AppImage must contain that renderer. The next update applies the dotfiles bridge. Restart Wispr Flow to use a new build. Run `caelestia-shell-update --rollback-wispr` to restore the previous image. The rejected combination is skipped until the vendor or local source changes.

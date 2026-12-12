@@ -11,7 +11,7 @@ fi
 appimage="$data_dir/wispr-flow/Wispr-Flow-Edge-Glow.AppImage"
 desktop="$data_dir/applications/wispr-flow-appimage.desktop"
 if (( $# == 0 )); then
-    "$(dirname -- "$(realpath -e -- "$0")")/update-wispr-flow" --install
+    python3 "$(dirname -- "$(realpath -e -- "$0")")/../../setup/wispr-flow.py" --install
 elif [[ ! "$1" -ef "$appimage" ]]; then
     install -Dm755 -- "$1" "$appimage"
     rm -f -- "$data_dir/wispr-flow/upstream-appimage.sha256"
@@ -40,10 +40,16 @@ Terminal=false
 Categories=AudioVideo;
 StartupWMClass=Wispr Flow
 EOF_DESKTOP
+# Retire the legacy schedule when upgrading an older checkout.
+if systemctl --user is-active --quiet wispr-flow-update.timer; then
+    systemctl --user stop wispr-flow-update.timer
+fi
+if systemctl --user is-enabled --quiet wispr-flow-update.timer 2>/dev/null; then
+    systemctl --user disable wispr-flow-update.timer
+fi
 systemctl --user daemon-reload
 systemctl --user enable --now wispr-flow-theme-sync.path
 systemctl --user start wispr-flow-theme-sync.service
-systemctl --user enable --now wispr-flow-update.timer
 if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
     hyprctl reload
 fi

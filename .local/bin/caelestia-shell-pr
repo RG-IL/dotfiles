@@ -12,7 +12,14 @@ active=$(readlink -e -- "$shell_config" || true)
 mode=${1:-}
 case "$mode" in
     --start) target=$active ;;
-    --rollback) target=$(readlink -e -- "$shell_deploy/previous" || true) ;;
+    --preview-cleanup) prune_shell_builds --preview; exit ;;
+    --rollback)
+        target=$(readlink -e -- "$shell_deploy/previous" || true)
+        [[ -n $target ]] || { echo "No previous shell is available." >&2; exit 1; }
+        if ! validate_prepared_shell "$target"; then
+            recheck_shell_startup "$target" "$(shell_package_state)" || exit 1
+        fi
+        ;;
     ""|--activate)
         target=$active
         if [[ -L "$shell_deploy/prepared" || "$mode" == --activate ]]; then
@@ -21,8 +28,8 @@ case "$mode" in
                 printf 'The expected Caelestia build is no longer staged.\n' >&2
                 exit 1
             fi
-            if ! reason=$(validate_prepared_shell "$target" 2>&1); then
-                message="$reason Run Update → Caelestia to prepare it again."
+            if ! reason=$(ensure_shell_valid "$target" 2>&1); then
+                message="$reason"
                 printf '%s\n' "$message" >&2
                 if command -v notify-send >/dev/null; then
                     notify-send -a Caelestia 'Caelestia update unavailable' "$message" || true
@@ -31,7 +38,7 @@ case "$mode" in
             fi
         fi
         ;;
-    *) printf 'Usage: %s [--start | --rollback]\n' "${0##*/}" >&2; exit 2 ;;
+    *) printf 'Usage: %s [--start | --rollback | --preview-cleanup]\n' "${0##*/}" >&2; exit 2 ;;
 esac
 
 if ! shell_ready "$target" || [[ ! -L "$shell_config" ]]; then
@@ -55,7 +62,7 @@ if [[ "${1:-}" == --start ]]; then
     exit
 fi
 
-/usr/bin/caelestia shell -k
+stop_shell
 if [[ "$target" == "$active" ]]; then
     launch "$target"
     consume_prepared
@@ -64,13 +71,19 @@ elif point_shell_link "$target" "$shell_config" && launch "$target"; then
         point_shell_link "$active" "$shell_deploy/previous"
     fi
     consume_prepared
+    if [[ $mode == --rollback ]]; then
+        shell_build_revision "$active" > "$shell_deploy/rollback"
+    else
+        rm -f "$shell_deploy/rollback"
+    fi
+    prune_shell_builds || echo 'Skipped cleanup because the build links need review.' >&2
 else
     if [[ "$mode" != --activate ]]; then
         consume_prepared
     fi
     if shell_ready "$active"; then
         if [[ "$shell_config" -ef "$target" ]]; then
-            /usr/bin/caelestia shell -k
+            stop_shell
         fi
         printf 'The prepared shell failed to start. Starting the previous build.\n' >&2
         point_shell_link "$active" "$shell_config"

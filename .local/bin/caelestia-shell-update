@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Sync and activate the fork when an official stable release arrives.
+# Install published daily advances and merge official main only on stable releases.
 set -euo pipefail
 
-script_dir=$(dirname -- "$(realpath -e -- "$0")")
+script_dir=$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")
 source "$script_dir/caelestia-shell-deployment.bash"
 repo="$HOME/Projects/caelestia-shell"
 remote=https://github.com/RG-IL/shell.git
@@ -43,6 +43,20 @@ run_official_update() (
     official_cli=$(command -v caelestia)
     hook_bin=$(mktemp -d)
     trap 'rm -rf -- "$hook_bin"' EXIT
+    # Paru still considers ordinary AUR package versions. Release updates also
+    # check the development source, which can take longer than Paru's timeout.
+    if [[ ${1:-} == routine ]] && command -v paru >/dev/null; then
+        export CAELESTIA_PARU
+        CAELESTIA_PARU=$(command -v paru)
+        cat > "$hook_bin/paru" <<'EOF'
+#!/usr/bin/env bash
+if [[ ${1:-} == -Syu ]]; then
+    set -- "$@" --ignoredevel quickshell-git
+fi
+exec "$CAELESTIA_PARU" "$@"
+EOF
+        chmod +x "$hook_bin/paru"
+    fi
     # The updater restarts Caelestia after the new fork build passes validation.
     cat > "$hook_bin/caelestia" <<'EOF'
 #!/usr/bin/env bash
@@ -58,7 +72,11 @@ fi
 exec "$CAELESTIA_OFFICIAL_CLI" "$@"
 EOF
     chmod +x "$hook_bin/caelestia"
-    PATH="$hook_bin:$PATH" CAELESTIA_OFFICIAL_CLI="$official_cli" "$official_cli" update --noconfirm
+    PATH="$hook_bin:$PATH" CAELESTIA_OFFICIAL_CLI="$official_cli" "$official_cli" update --noconfirm || exit 1
+    if [[ -f ${XDG_DATA_HOME:-$HOME/.local/share}/wispr-flow/Wispr-Flow-Edge-Glow.AppImage ]]; then
+        python3 "$script_dir/../../setup/wispr-flow.py" ||
+            printf 'Wispr Flow update failed. Keeping the installed app and continuing shell checks.\n' >&2
+    fi
 )
 
 merge_official_main() {
@@ -108,11 +126,14 @@ publish_daily() {
     fi
 }
 
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 mode=${1:-}
 case "$mode" in
-    ""|--setup|--noconfirm|--rebuild|--apply-overrides) ;;
+    --rollback-wispr) exec python3 "$script_dir/../../setup/wispr-flow.py" --rollback ;;
+    ""|--setup|--noconfirm|--daily|--rebuild|--apply-overrides) ;;
     *)
-        printf 'Usage: %s [--setup | --noconfirm | --rebuild | --apply-overrides]\n' "${0##*/}" >&2
+        printf 'Usage: %s [--setup | --noconfirm | --daily | --rebuild | --apply-overrides | --rollback-wispr]\n' "${0##*/}" >&2
         exit 2
         ;;
 esac
