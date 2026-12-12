@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Inspect additions in every outgoing commit, including files later deleted.
+set -euo pipefail
+pattern='^[[:space:]]*oauth_token:[[:space:]]*[^[:space:]]|gh[pousr]_[[:alnum:]]{30,}|github_pat_[[:alnum:]_]{40,}|sk-[[:alnum:]_-]{30,}|BEGIN ([A-Z0-9]+ )*PRIVATE KEY'
+while read -r _ tip _ old; do
+    [[ $tip =~ ^0+$ ]] && continue
+    args=("$tip")
+    if git cat-file -e "$old^{commit}" 2>/dev/null; then
+        args+=("^$old")
+    else
+        args+=(--not "--remotes=$1")
+    fi
+    commits=$(git rev-list "${args[@]}")
+    for rev in $commits; do
+        if git grep -IqlE "$pattern" "$rev" --; then
+            echo "Possible credentials in $rev. Inspect locally before pushing." >&2
+            exit 1
+        else
+            [[ $? == 1 ]] || exit 1
+        fi
+    done
+done

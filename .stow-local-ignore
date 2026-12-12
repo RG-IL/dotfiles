@@ -11,3 +11,7 @@
 ^/README.*
 \.stow-local-ignore
 pre-stow
+
+^/\.config/gh/hosts\.yml$
+\.zwc$
+^/\.config/systemd/user/default\.target\.wants/tailscale-systray\.service$

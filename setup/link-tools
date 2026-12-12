@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(dirname "$(dirname "$(realpath "$0")")")
+shared=$repo/.config/opencode
+codex=${CODEX_HOME:-$HOME/.codex}
+link_config() {
+    local src=$1 dst=$2 backup
+    [[ "$src" -ef "$dst" ]] && return 0
+    if [[ -e $dst || -L $dst ]]; then
+        backup=$(mktemp -d "$codex/config-backup.XXXXXXXX")
+        mv -- "$dst" "$backup/"
+        printf 'Previous %s saved under %s\n' "$dst" "$backup"
+    fi
+    ln -sT -- "$src" "$dst"
+}
+mkdir -p "$codex/skills"
+for skill in caelestia-shell favorite-theme unslop; do
+    link_config "$shared/skills/$skill" "$codex/skills/$skill"
+done
+link_config "$repo/setup/codex-AGENTS.md" "$codex/AGENTS.md"
+if [[ -e $repo/.git ]]; then
+    hooks=$(git -C "$repo" config --get core.hooksPath || true)
+    if [[ -z $hooks && ! -e $repo/.git/hooks/pre-push ]]; then
+        ln -s "$repo/setup/hooks/pre-push" "$repo/.git/hooks/pre-push"
+    elif [[ ! $repo/.git/hooks/pre-push -ef $repo/setup/hooks/pre-push || -n $hooks ]]; then
+        echo 'Existing hooks preserved. Chain setup/hooks/pre-push into your current hook.' >&2
+    fi
+fi
