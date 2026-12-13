@@ -29,7 +29,7 @@ previous_daily_release() {
     while IFS= read -r tag; do
         [[ "$tag" != "$latest" ]] || continue
         git check-ref-format "refs/tags/$tag" || return 1
-        git -C "$checkout" fetch --no-tags "$upstream" "refs/tags/$tag" >&2 || return 1
+        git -C "$checkout" fetch -q --no-tags "$upstream" "refs/tags/$tag" >&2 || return 1
         revision=$(git -C "$checkout" rev-parse --verify 'FETCH_HEAD^{commit}') || return 1
         if git -C "$checkout" merge-base --is-ancestor "$revision" "$daily"; then
             printf '%s %s\n' "$tag" "$revision"
@@ -73,7 +73,7 @@ EOF
 
 merge_official_main() {
     local checkout=$1 release=$2 tag=$3 main conflicts
-    git -C "$checkout" fetch --no-tags "$upstream" refs/heads/main
+    git -C "$checkout" fetch -q --no-tags "$upstream" refs/heads/main
     main=$(git -C "$checkout" rev-parse --verify 'FETCH_HEAD^{commit}')
     if ! git -C "$checkout" merge-base --is-ancestor "$release" "$main"; then
         printf 'Official main does not contain %s yet. Try again after it reaches main.\n' "$tag" >&2
@@ -108,7 +108,7 @@ publish_daily() {
         return 1
     fi
     GIT_TERMINAL_PROMPT=0 git -C "$repo" push --no-follow-tags origin "$merged:refs/heads/$branch"
-    git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
+    git -C "$repo" fetch -q --no-tags origin "refs/heads/$branch"
     git -C "$repo" merge-base --is-ancestor "$merged" 'FETCH_HEAD^{commit}'
     if [[ $(git -C "$repo" branch --show-current) == "$branch" &&
         -z $(git -C "$repo" status --porcelain) ]] &&
@@ -156,8 +156,7 @@ if ! release_tag=$(curl -fsSL --retry 2 --max-time 15 "$release_api/latest" |
     printf 'Could not verify the latest stable Caelestia Shell release.\n' >&2
     exit 1
 fi
-git -C "$repo" fetch --no-tags "$upstream" "refs/tags/$release_tag"
+git -C "$repo" fetch -q --no-tags "$upstream" "refs/tags/$release_tag"
 release_revision=$(git -C "$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
-printf 'Latest stable Caelestia Shell release is %s.\n' "$release_tag"
 
 prepare_shell "$repo" "$branch" "$release_tag" "$release_revision" "$mode"

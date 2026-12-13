@@ -29,8 +29,10 @@ QML edits. Run `caelestia-shell-pr --rollback` to return to the previous build.
 If a system package upgrade breaks the shell, `caelestia-shell-update --rebuild`
 prepares a repair for manual activation.
 
-If packages changed while a build was waiting for activation, the updater
-checks it again in isolation before switching. A failed check leaves the
+New builds get an isolated startup test. A prepared build only needs another
+test if its validation is missing or shell dependencies such as Quickshell,
+Qt or native plugin libraries change. Unrelated application updates reuse
+the existing result. A failed check leaves the
 running shell in place. Run `~/dotfiles/setup/tests/run` to exercise setup,
 update, recovery and launcher behavior without upgrading the machine.
 Pass a shell checkout path as the first argument to test a different branch.

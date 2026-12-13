@@ -29,6 +29,10 @@ cat > "$tmp/bin/pacman" <<'MOCK'
 [[ "$*" == "-Qq quickshell-git" ]]
 MOCK
 cat >> "$tmp/bin/paru" <<'MOCK'
+if [[ -f $HOME/warnings ]]; then
+    echo 'warning: quickshell-git: skipping devel update check (ignored)' >&2
+    echo 'warning: quickshell-git: another warning' >&2
+fi
 if [[ $1 == -Syu && -f $HOME/upgrade-failed ]]; then exit 1; fi
 if [[ $1 == -S ]]; then
     [[ ! -f $HOME/fail ]] || exit 1
@@ -57,6 +61,10 @@ python3 setup/wispr-flow.py
 update --help
 shell
 EXPECTED
+touch "$tmp/warnings"
+run_official_update routine 2>"$tmp/stderr"
+[[ $(cat "$tmp/stderr") == 'warning: quickshell-git: another warning' ]]
+rm "$tmp/warnings"
 touch "$tmp/upgrade-failed"
 : > "$tmp/log"
 if run_official_update routine; then exit 1; fi

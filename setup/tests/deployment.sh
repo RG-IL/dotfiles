@@ -22,7 +22,8 @@ git -C "$repo" remote set-url origin "$tmp/remote"
 git -C "$repo" push -q origin daily
 mkdir -p "$shell_deploy/releases" "$XDG_CONFIG_HOME/quickshell"
 exec {update_lock_fd}>"$shell_deploy/update.lock"
-shell_package_state() { echo packages; }
+pacman() { cat "$HOME/packages"; }
+printf '%s\n' 'openai-codex 1' 'qt6-base 1' 'quickshell-git 1' 'libqalculate 1' > "$HOME/packages"
 check_shell_startup() { echo check >> "$tmp/log"; [[ ! -f "$tmp/broken" ]]; }
 run_official_update() { echo upgrade >> "$tmp/log"; }
 activate_shell_update() { echo activate >> "$tmp/log"; }
@@ -65,6 +66,20 @@ touch "$tmp/manual/.startup-checked"
 ln -s "$tmp/manual" "$shell_deploy/prepared"
 update v1 "$stable"
 validate_prepared_shell "$tmp/manual"
+[[ $(cat "$tmp/log") == $'upgrade\ncheck' ]]
+# An application upgrade must leave a validated candidate alone, silently.
+sed -i 's/openai-codex 1/openai-codex 2/' "$HOME/packages"
+update v1 "$stable" > "$tmp/output" 2>&1
+[[ ! -s "$tmp/output" && $(cat "$tmp/log") == upgrade ]]
+for package in qt6-base quickshell-git libqalculate; do
+    sed -i "s/^$package 1$/$package 2/" "$HOME/packages"
+    update v1 "$stable"
+    [[ $(cat "$tmp/log") == $'upgrade\ncheck' ]]
+    update v1 "$stable"
+    [[ $(cat "$tmp/log") == upgrade ]]
+done
+rm "$tmp/manual/.startup-checked"
+update v1 "$stable"
 [[ $(cat "$tmp/log") == $'upgrade\ncheck' ]]
 touch "$tmp/broken"; echo old > "$tmp/manual/.packages"
 expect_failure v1 "$stable"
@@ -113,7 +128,7 @@ cp "$root/.local/bin/caelestia-shell-deployment.bash" "$tmp/bin/"
 cp "$root/.local/bin/caelestia-shell-pr" "$tmp/bin/activate"
 cat >> "$tmp/bin/caelestia-shell-deployment.bash" <<'FAKE'
 stop_shell() { :; }
-shell_package_state() { echo packages; }
+pacman() { cat "$HOME/packages"; }
 start_shell() { [[ "$1" == "$HOME/data/caelestia/shell/releases/initial" ]]; }
 FAKE
 if bash "$tmp/bin/activate"; then exit 1; fi

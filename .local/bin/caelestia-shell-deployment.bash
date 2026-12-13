@@ -26,7 +26,12 @@ shell_ready() {
 
 shell_package_state() (
     set -o pipefail
-    LC_ALL=C pacman -Q | sha256sum
+    # Track the shell runtime and native plugin dependencies, not desktop apps.
+    LC_ALL=C pacman -Q | grep -E \
+        -e '^(quickshell(-git)?|qt6-[^ ]+|caelestia-shell(-git)?) ' \
+        -e '^(aubio|libcava|cava|libpipewire|libqalculate|ddcutil|lm_sensors|networkmanager) ' \
+        -e '^(glibc|libstdc[+][+]|gcc-libs|mesa|libglvnd|wayland|libdrm|libxcb|jemalloc|cpptrace) ' |
+        sha256sum
 )
 
 shell_build_revision() {
@@ -47,7 +52,7 @@ validate_prepared_shell() {
         package_state=$(shell_package_state) || return 1
     fi
     if [[ ! -f "$release/.packages" || $(cat -- "$release/.packages") != "$package_state" ]]; then
-        printf 'The installed packages changed after this build was prepared.\n' >&2
+        printf 'Shell dependencies changed after this build was prepared.\n' >&2
         return 1
     fi
 }
@@ -58,7 +63,6 @@ check_shell_startup() {
         printf 'Install bubblewrap and labwc to test Caelestia startup.\n' >&2
         return 1
     fi
-    printf 'Testing full Caelestia startup in an isolated Wayland session.\n'
 
     # Give the test its own display, home directory, and runtime services.
     if ! timeout -k 2 20 bwrap --unshare-all --die-with-parent --new-session --clearenv \
@@ -110,7 +114,6 @@ EOF
         cat -- "$log" >&2
         return 1
     fi
-    printf 'Full shell startup check passed.\n'
 }
 
 recheck_shell_startup() (
@@ -121,7 +124,7 @@ recheck_shell_startup() (
     check_shell_startup "$release" "$scratch/startup.log" || exit 1
     current_state=$(shell_package_state) || exit 1
     if [[ "$current_state" != "$package_state" ]]; then
-        printf 'Installed packages changed during the startup check. Run the updater again.\n' >&2
+        printf 'Shell dependencies changed during the startup check. Run the updater again.\n' >&2
         exit 1
     fi
     printf '%s\n' "$package_state" > "$scratch/packages" &&
@@ -160,7 +163,7 @@ activate_shell_update() (
 )
 
 # All pointer reads and validation happen under activation.lock. Freshness is
-# measured against the installed package set, independent of the Git revision.
+# measured against shell runtime packages, independent of the Git revision.
 ensure_shell_valid() {
     local target=$1 state
     state=$(shell_package_state) || return 1
@@ -175,7 +178,7 @@ ensure_shell_valid() {
 }
 
 fetch_daily() {
-    git -C "$1" fetch --no-tags origin "refs/heads/$2" >&2 || return 1
+    git -C "$1" fetch -q --no-tags origin "refs/heads/$2" >&2 || return 1
     git -C "$1" rev-parse --verify 'FETCH_HEAD^{commit}'
 }
 
@@ -246,7 +249,6 @@ refresh_shell_state() {
     if [[ -L $shell_deploy/prepared ]]; then
         current=$(readlink -e "$shell_deploy/prepared") || return 1
         ensure_shell_valid "$current" || return 1
-        echo 'Prepared build validated. Activate it with Ctrl+Super+Alt+R.'
     fi
 }
 
@@ -371,13 +373,15 @@ prepare_shell() (
     if [[ $action == daily ]]; then
         local active_revision
         active_revision=$(shell_build_revision "$active")
-        printf 'Active: %s (%s)\nAvailable: %s (%s)\n' "${active_revision:0:12}" \
-            "$(cat "$active/.upstream-release" 2>/dev/null || echo legacy)" "${revision:0:12}" "$release_tag"
+        if [[ $mode == --daily || -f $shell_deploy/rollback ]]; then
+            printf 'Active: %s (%s)\nAvailable: %s (%s)\n' "${active_revision:0:12}" \
+                "$(cat "$active/.upstream-release" 2>/dev/null || echo legacy)" "${revision:0:12}" "$release_tag"
+        fi
         if [[ $mode == --noconfirm && -f $shell_deploy/rollback ]]; then
             printf 'Rolled back from: %s. Retry with caelestia-shell-update --daily.\n' "$(<"$shell_deploy/rollback")"
             return 0
         fi
-        [[ $revision != "$active_revision" ]] || { echo "Release $release_tag is current."; return 0; }
+        [[ $revision != "$active_revision" ]] || return 0
         if [[ -n ${target[prepared]} ]]; then
             echo 'Activate your pending build before preparing daily.'
             return 0

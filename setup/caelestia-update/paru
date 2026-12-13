@@ -11,9 +11,12 @@ for arg in "$@"; do
     if [[ $arg == --noconfirm ]]; then options+=(--noconfirm); fi
 done
 if [[ ${CAELESTIA_ROUTINE:-} == 1 ]]; then
-    set -- "$@" --ignoredevel quickshell-git
+    # Only hide Paru's acknowledgement of the skip we explicitly requested.
+    "$real_paru" "$@" --ignoredevel quickshell-git \
+        2> >(sed -u '/^warning: quickshell-git: skipping devel update check (ignored)$/d' >&2)
+else
+    "$real_paru" "$@"
 fi
-"$real_paru" "$@"
 
 # Quickshell compares its compiled Qt version with the loaded runtime.
 # An Arch package revision bump alone does not require a rebuild.

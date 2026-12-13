@@ -208,7 +208,6 @@ def update():
         work = Path(temp)
         desired = build_id(asset["digest"])
         if current_build(work) == desired:
-            print(f"Wispr Flow is current ({tag}).")
             return
         if IMAGE.is_file() and REJECTED.is_file() and REJECTED.read_text().strip() in (desired, asset["digest"]):
             print(f"Skipping the rolled-back Wispr Flow release ({tag}).")
