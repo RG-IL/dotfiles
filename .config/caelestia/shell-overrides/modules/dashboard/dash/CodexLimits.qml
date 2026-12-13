@@ -69,7 +69,7 @@ Item {
         readonly property real secondsLeft: hasReset ? Math.max(0, resetQuota.resetsAt - clock.date.getTime() / 1000) : 0
         readonly property int minutesLeft: Math.ceil(secondsLeft / 60)
         readonly property int resetWindowMins: blocked ? blockedBy.windowDurationMins : durationMinutes
-        readonly property bool fullResetWindow: !blocked && hasReset && minutesLeft >= durationMinutes
+        readonly property bool fullResetWindow: remainingUsage === 1 && hasReset && minutesLeft >= durationMinutes
         readonly property real memoryLabelHeight: Math.ceil(memoryLabelMetrics.height)
 
         implicitSize: usage.implicitHeight + memoryLabelHeight + thickness + Tokens.padding.largeIncreased * 2
