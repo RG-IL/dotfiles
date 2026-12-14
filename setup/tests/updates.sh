@@ -26,6 +26,11 @@ echo "qs $*" >> "$HOME/log"
 MOCK
 cat > "$tmp/bin/pacman" <<'MOCK'
 #!/bin/bash
+if [[ "$*" == "-Qq caelestia-shell" ]]; then
+    [[ -e $HOME/provider ]] || exit 1
+    echo caelestia-shell-daily
+    exit 0
+fi
 [[ "$*" == "-Qq quickshell-git" ]]
 MOCK
 cat >> "$tmp/bin/paru" <<'MOCK'
@@ -87,4 +92,17 @@ done
 touch "$tmp/broken"
 zsh -f -c 'source "$1"; caelestia update' _ "$root/.config/zsh/aliases.zsh"
 grep -qx 'paru -S --rebuild quickshell-git' "$tmp/log"
-echo 'Update entry points and Qt repair passed'
+# Simulate the official install and package-sync requests without a real AUR.
+: > "$tmp/log"
+export CAELESTIA_PARU="$tmp/bin/paru"
+wrapper="$root/setup/caelestia-update/paru"
+if "$wrapper" -S --needed caelestia-shell 2>/dev/null; then exit 1; fi
+touch "$tmp/provider"
+"$wrapper" -S --needed caelestia-shell caelestia-cli git
+"$wrapper" -D --asexplicit caelestia-shell-daily caelestia-cli git
+"$wrapper" -S --needed --noconfirm caelestia-shell
+diff -u "$tmp/log" - <<'EXPECTED'
+paru -S --needed caelestia-cli git
+paru -D --asexplicit caelestia-shell-daily caelestia-cli git
+EXPECTED
+echo 'Update entry points, shell provider and Qt repair passed'

@@ -2,6 +2,25 @@
 # Only on PATH during Caelestia updates. Check Qt before CLI restart hooks run.
 set -euo pipefail
 real_paru=${CAELESTIA_PARU:?Missing the original Paru executable}
+# The dots manifest requests the stock shell by name. The local provider
+# already satisfies it, but an explicit Paru target can select the AUR build.
+if [[ ${1:-} == -S || ${1:-} == -D ]]; then
+    args=()
+    targets=0
+    for arg; do
+        if [[ $arg == caelestia-shell ]]; then
+            [[ $(pacman -Qq caelestia-shell) == caelestia-shell-daily ]] || {
+                echo 'Install the daily shell provider before syncing Caelestia packages.' >&2
+                exit 1
+            }
+            continue
+        fi
+        args+=("$arg")
+        if [[ $arg != -* ]]; then targets=1; fi
+    done
+    (( targets )) || exit 0
+    exec "$real_paru" "${args[@]}"
+fi
 if [[ ${1:-} != -Syu ]]; then
     exec "$real_paru" "$@"
 fi

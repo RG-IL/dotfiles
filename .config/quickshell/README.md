@@ -18,6 +18,25 @@ The dashboard-baseline file records reviewed upstream originals. When a hash cha
 
 On a new stable release, the updater checks that official `main` contains the release and trial-merges that `main` commit into the fork's `daily`. If there are conflicts, it lists the files and sends a desktop notification. A clean merge is built and tested in an isolated Wayland session before the updater pushes it and activates the shell. Each build records the fork commit and the release that triggered it.
 
+## One shell installation
+
+The local `caelestia-shell-daily` Arch package provides the `caelestia-shell`
+dependency for the official CLI. It owns only a version lookup helper and keeps
+the fork's runtime dependencies installed. The actual shell and native modules
+come from the versioned user build. Paru continues to upgrade `caelestia-cli`
+and `quickshell-git` normally under the update policy above.
+
+On a fresh machine, setup installs the provider before the CLI provisions
+dotfiles. On an existing machine, it checks the fork before replacing the
+stock package. Run `~/dotfiles/setup/caelestia-shell-daily/install` to migrate
+a machine that already has a working fork. Pacman may ask to remove the
+conflicting stock package in the same transaction. The installer backs up
+the CLI state before changing its package mapping.
+
+When upstream adds a runtime dependency, update the provider's `PKGBUILD`,
+increment `pkgrel` and rerun the installer. Use the fork's version helper or
+`caelestia -v` for the shell version. The provider version tracks packaging only.
+
 Fresh installs build the published `daily` branch from `setup.sh`. If the latest
 stable release is still waiting to be merged, setup records the most recent
 stable release already in `daily`. Setup uses the pinned CLI with video

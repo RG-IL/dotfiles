@@ -41,6 +41,22 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(user.read_text(), "personal")
         self.assertEqual(len(list(state.glob("ownership-*/dots-state.json"))),1)
 
+    def test_shell_provider_migration(self):
+        record = runpy.run_path(ROOT / "setup/caelestia-shell-daily/record-provider.py")["record"]
+        path = self.home / "dots-state.json"
+        record(path)
+        self.assertFalse(path.exists())
+        old = {"packages": {"caelestia-shell": "caelestia-shell", "caelestia-cli": "caelestia-cli"},
+               "enabled_components": ["tools"]}
+        path.write_text(json.dumps(old))
+        record(path)
+        record(path)
+        backups = list(self.home.glob("shell-provider-*/dots-state.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(json.loads(backups[0].read_text()), old)
+        old["packages"]["caelestia-shell"] = "caelestia-shell-daily"
+        self.assertEqual(json.loads(path.read_text()), old)
+
     def test_fresh_stow_and_repeat(self):
         repo = self.home / "dotfiles"
         files = subprocess.check_output(["git","ls-files","-co","--exclude-standard","-z"],cwd=ROOT)

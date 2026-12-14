@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Install the dependency provider in one transaction, including on migrations.
+set -euo pipefail
+src=$(dirname "$(realpath -e "$0")")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp "$src/PKGBUILD" "$work/"
+cd "$work"
+info=$(makepkg --printsrcinfo)
+version=$(awk '$1=="pkgver"{v=$3} $1=="pkgrel"{print v "-" $3}' <<< "$info")
+if [[ $(pacman -Q caelestia-shell-daily 2>/dev/null || true) != "caelestia-shell-daily $version" ]]; then
+    mapfile -t deps < <(awk '$1=="depends"{print $3}' <<< "$info")
+    if missing=$(pacman -T "${deps[@]}"); then
+        :
+    elif [[ $? == 127 && -n $missing ]]; then
+        mapfile -t packages <<< "$missing"
+        paru -S --needed --asdeps "${packages[@]}"
+    else
+        exit 1
+    fi
+    PKGDEST="$work" makepkg
+    artifact=$(PKGDEST="$work" makepkg --packagelist)
+    sudo pacman -U --needed "$artifact"
+fi
+[[ $(pacman -Qq caelestia-shell) == caelestia-shell-daily ]]
+python3 "$src/record-provider.py"

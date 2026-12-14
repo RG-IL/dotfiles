@@ -93,7 +93,18 @@ if ! pacman -Q caelestia-cli >/dev/null 2>&1; then
     paru -S --needed caelestia-cli
 fi
 if [[ ! -s "$state_home/caelestia/dots-state.json" ]]; then
-    caelestia install --disable-components micro,firefox,fish,foot,starship,hypr,fastfetch,btop
+    "$dotfiles_dir/setup/caelestia-shell-daily/install"
+    # The fork is built after Stow. Defer the install hook's first launch to login.
+    mkdir "$work/bootstrap"
+    cat > "$work/bootstrap/caelestia" <<'HOOK'
+#!/usr/bin/env bash
+if [[ $1 == shell && $2 == -d ]]; then exit 0; fi
+exec "$CAELESTIA_OFFICIAL_CLI" "$@"
+HOOK
+    chmod +x "$work/bootstrap/caelestia"
+    CAELESTIA_OFFICIAL_CLI="$(type -P caelestia)" CAELESTIA_PARU="$(type -P paru)" \
+        PATH="$work/bootstrap:$dotfiles_dir/setup/caelestia-update:$PATH" \
+        caelestia install --aur-helper paru --disable-components micro,firefox,fish,foot,starship,hypr,fastfetch,btop
 fi
 sudo pacman -S --needed - <"$dotfiles_dir/packages.txt"
 paru -S --needed - <"$dotfiles_dir/aur-packages.txt"
@@ -108,6 +119,8 @@ python3 "$dotfiles_dir/setup/own-configs.py"
 python3 "$dotfiles_dir/setup/stow-dotfiles.py" "$dotfiles_dir" "$HOME" "$state_home/dotfiles-setup"
 "$dotfiles_dir/setup/link-tools"
 "$HOME/.local/bin/caelestia-shell-update" --setup
+# On an existing system, keep the stock files until the fork passes startup.
+"$dotfiles_dir/setup/caelestia-shell-daily/install"
 
 # Timezone: Israel. Hardware clock stays UTC, NTP keeps time accurate.
 sudo timedatectl set-timezone Asia/Jerusalem

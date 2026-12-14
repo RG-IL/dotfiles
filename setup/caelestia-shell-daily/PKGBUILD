@@ -1,0 +1,31 @@
+# The shell itself is deployed per user by caelestia-shell-update.
+pkgname=caelestia-shell-daily
+pkgver=1
+pkgrel=1
+pkgdesc="Runtime dependencies and version lookup for the locally deployed Caelestia fork"
+arch=('any')
+url='https://github.com/RG-IL/shell'
+provides=('caelestia-shell')
+conflicts=('caelestia-shell' 'caelestia-shell-git')
+# Keep aligned with the upstream shell runtime dependencies.
+depends=(
+    caelestia-cli quickshell-git glibc gcc-libs
+    ddcutil brightnessctl libcava networkmanager lm_sensors aubio libpipewire
+    libqalculate power-profiles-daemon ttf-material-symbols-variable
+    ttf-rubik-vf ttf-cascadia-code-nerd qt6-base qt6-declarative
+    qt6-imageformats qt6-multimedia qt6-m3shapes-git swappy fish bash
+)
+
+package() {
+    # The official CLI queries this fixed path even for per-user deployments.
+    install -d "$pkgdir/usr/lib/caelestia"
+    cat > "$pkgdir/usr/lib/caelestia/version" <<'SCRIPT'
+#!/usr/bin/bash
+helper="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia/build/lib/version"
+if (( EUID != 0 )) && [[ -x $helper ]]; then
+    exec "$helper" "$@"
+fi
+echo 'No active user build'
+SCRIPT
+    chmod 755 "$pkgdir/usr/lib/caelestia/version"
+}
