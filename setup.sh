@@ -44,21 +44,6 @@ install_gaming() {
     fi
 }
 
-install_compatible_cli() {
-    local installed bootstrap
-    read -r _ installed < <(pacman -Q caelestia-cli)
-    bootstrap=$(cd "$dotfiles_dir/setup/caelestia-cli" && makepkg --printsrcinfo |
-        awk '$1 == "pkgver" {version = $3} $1 == "pkgrel" {print version "-" $3}')
-    if (( $(vercmp "$installed" "$bootstrap") < 0 )); then
-        mkdir "$work/caelestia-cli"
-        cp "$dotfiles_dir/setup/caelestia-cli/PKGBUILD" "$work/caelestia-cli/"
-        (
-            cd "$work/caelestia-cli"
-            PACMAN_AUTH=sudo makepkg --syncdeps --install --noconfirm
-        )
-    fi
-}
-
 # Keep an AppImage path valid when setup moves into the home directory.
 if [[ -n "${WISPR_FLOW_APPIMAGE:-}" ]]; then
     WISPR_FLOW_APPIMAGE=$(realpath -e -- "$WISPR_FLOW_APPIMAGE") || exit 1
@@ -89,9 +74,7 @@ if ! command -v paru >/dev/null; then
         PACMAN_AUTH=sudo makepkg -si
     )
 fi
-if ! pacman -Q caelestia-cli >/dev/null 2>&1; then
-    paru -S --needed caelestia-cli
-fi
+paru -S --needed caelestia-cli
 if [[ ! -s "$state_home/caelestia/dots-state.json" ]]; then
     "$dotfiles_dir/setup/caelestia-shell-daily/install"
     # The fork is built after Stow. Defer the install hook's first launch to login.
@@ -111,7 +94,6 @@ paru -S --needed - <"$dotfiles_dir/aur-packages.txt"
 if [[ "$gaming" == true ]]; then
     install_gaming
 fi
-install_compatible_cli
 if ask "Install the optional Zen web-app hook? This runs privileged browser AutoConfig JavaScript for all profiles and disables its script sandbox."; then
     "$dotfiles_dir/setup/zen/install"
 fi

@@ -39,9 +39,8 @@ increment `pkgrel` and rerun the installer. Use the fork's version helper or
 
 Fresh installs build the published `daily` branch from `setup.sh`. If the latest
 stable release is still waiting to be merged, setup records the most recent
-stable release already in `daily`. Setup uses the pinned CLI with video
-wallpaper support when the installed CLI is older. The local package uses the
-normal `caelestia-cli` name so a newer stable Arch package can replace it.
+stable release already in `daily`. Setup installs the standard
+`caelestia-cli` AUR package through Paru.
 
 Press **Ctrl+Super+Alt+R** to activate manually prepared builds such as local
 QML edits. Run `caelestia-shell-pr --rollback` to return to the previous build.
