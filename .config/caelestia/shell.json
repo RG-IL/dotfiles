@@ -48,7 +48,7 @@
                 "id": "kbLayout"
             },
             {
-                "enabled": false,
+                "enabled": true,
                 "id": "network"
             },
             {
@@ -183,6 +183,10 @@
         },
         "vimKeybinds": false
     },
+    "osd": {
+        "enabled": true,
+        "showOnHover": true
+    },
     "services": {
         "clockFormat": "TwentyFourHour",
         "smartScheme": true,
@@ -208,7 +212,7 @@
                 "id": "bluetooth"
             },
             {
-                "enabled": true,
+                "enabled": false,
                 "id": "mic"
             },
             {
@@ -226,6 +230,10 @@
             {
                 "enabled": true,
                 "id": "vpn"
+            },
+            {
+                "enabled": true,
+                "id": "wallpaperPlaying"
             }
         ],
         "toasts": {
