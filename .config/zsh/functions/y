@@ -27,7 +27,7 @@ function y() {
 		done
 		[[ -d ~/.config/yazi/plugins ]] && ln -s ~/.config/yazi/plugins "$conf/yazi/plugins"
 		sed 's/show_hidden = false/show_hidden = true/' ~/.config/yazi/yazi.toml > "$conf/yazi/yazi.toml"
-		XDG_CONFIG_HOME="$conf" command yazi "${target:+$target}" --cwd-file="$tmp"
+		YAZI_CONFIG_HOME="$conf/yazi" command yazi "${target:+$target}" --cwd-file="$tmp"
 		rm -rf "$conf"
 	else
 		command yazi "${target:+$target}" --cwd-file="$tmp"
