@@ -10,7 +10,13 @@
             "position": "bottom-right",
             "scale": 1
         },
-        "wallpaperEnabled": true
+        "visualiser": {
+            "enabled": true,
+            "autoHide": true,
+            "centerGap": 0.51
+        },
+        "wallpaperEnabled": true,
+        "wallpaperTransition": "Morph"
     },
     "bar": {
         "activeWindow": {
@@ -106,6 +112,9 @@
                 }
             ]
         }
+    },
+    "border": {
+        "screenRounding": 11
     },
     "dashboard": {
         "resourceUpdateInterval": 1000,
