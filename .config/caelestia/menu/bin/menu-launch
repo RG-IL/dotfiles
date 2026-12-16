@@ -10,7 +10,29 @@ if (( $# == 2 )) &&
     grep -sFq '"general.config.filename", "zen-youtube.cfg"' /opt/zen-browser-bin/defaults/pref/zen-youtube.js &&
     grep -sFq 'about:blank#caelestia-webapp=' /opt/zen-browser-bin/zen-youtube.cfg; then
     encoded_url=$(jq -nr --arg url "$2" '$url | @uri')
-    exec setsid zen-browser --blank-window "about:blank#caelestia-webapp=$encoded_url"
+    launch=(setsid zen-browser --blank-window "about:blank#caelestia-webapp=$encoded_url")
+    if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} || ! $2 =~ ^https?://([a-zA-Z0-9.-]+)([:/?#]|$) ]]; then
+        exec "${launch[@]}"
+    fi
+
+    # Zen gives unsynced windows the same class as regular browser windows.
+    # Serialize launches until the new window has its own persistent site tag.
+    host=${BASH_REMATCH[1],,}
+    exec 9>"$XDG_RUNTIME_DIR/caelestia-webapp.lock"
+    flock -w 6 9 || exec "${launch[@]}" 9>&-
+    before=$(hyprctl clients -j | jq -c '[.[] | .address]') || exec "${launch[@]}" 9>&-
+    "${launch[@]}" 9>&- &
+    for ((attempt=0; attempt<50; attempt++)); do
+        sleep 0.1
+        address=$(hyprctl clients -j | jq -r --argjson before "$before" '
+            first(.[] | select(.class == "zen" and .mapped) | .address
+                | select(. as $addr | $before | index($addr) == null)) // empty')
+        if [[ $address =~ ^0x[0-9a-f]+$ ]]; then
+            hyprctl dispatch "hl.dsp.window.tag({window = 'address:$address', tag = '+caelweb-$host'})" >/dev/null
+            break
+        fi
+    done
+    exit 0
 fi
 
 helper="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia/assets/menu/bin/menu-launch"
