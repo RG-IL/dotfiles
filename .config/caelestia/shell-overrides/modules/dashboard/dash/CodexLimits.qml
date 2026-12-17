@@ -16,7 +16,7 @@ Item {
     id: root
 
     anchors.fill: parent
-    implicitWidth: layout.implicitWidth + 2 * Tokens.padding.large
+    implicitWidth: fiveHour.implicitWidth + layout.spacing + weekly.implicitWidth + 2 * Tokens.padding.large
     implicitHeight: layout.implicitHeight + 2 * Tokens.padding.medium
 
     SystemClock {
@@ -37,13 +37,15 @@ Item {
             accessibleLabel: Tr.tr("Codex 5-hour limit")
             durationMinutes: 300
             accent: Colours.palette.m3primary
-            blockedBy: weekly.exhausted ? weekly.quota : null
+            visible: !weekly.exhausted
+            resetLabel: Tr.tr("5-hour")
         }
 
         UsageGauge {
             id: weekly
 
             accessibleLabel: Tr.tr("Codex weekly limit")
+            resetLabel: Tr.tr("Weekly")
             durationMinutes: 10080
             accent: Colours.palette.m3tertiary
         }
@@ -55,29 +57,31 @@ Item {
         required property string accessibleLabel
         required property int durationMinutes
         required property color accent
-
-        // A spent weekly limit blocks Codex entirely, so a gauge can report no usage left
-        // and count down to the weekly reset instead of its own window.
-        property var blockedBy: null
+        required property string resetLabel
 
         readonly property var quota: CodexUsage.windows.find(window => window.windowDurationMins === durationMinutes)
-        readonly property bool blocked: blockedBy !== null
-        readonly property real remainingUsage: quota ? (blocked ? 0 : Math.max(0, Math.min(1, 1 - quota.usedPercent / 100))) : 0
+        readonly property real remainingUsage: quota ? Math.max(0, Math.min(1, 1 - quota.usedPercent / 100)) : 0
         readonly property bool exhausted: !!quota && remainingUsage <= 0
-        readonly property var resetQuota: blocked ? blockedBy : quota
-        readonly property bool hasReset: Number.isFinite(resetQuota?.resetsAt)
-        readonly property real secondsLeft: hasReset ? Math.max(0, resetQuota.resetsAt - clock.date.getTime() / 1000) : 0
+        readonly property bool hasReset: Number.isFinite(quota?.resetsAt)
+        readonly property real secondsLeft: hasReset ? Math.max(0, quota.resetsAt - clock.date.getTime() / 1000) : 0
         readonly property int minutesLeft: Math.ceil(secondsLeft / 60)
-        readonly property int resetWindowMins: blocked ? blockedBy.windowDurationMins : durationMinutes
+        readonly property real resetFraction: Math.min(1, secondsLeft / (durationMinutes * 60))
+        readonly property bool countingDown: exhausted && hasReset && !CodexUsage.stale
         readonly property bool fullResetWindow: remainingUsage === 1 && hasReset && minutesLeft >= durationMinutes
         readonly property real memoryLabelHeight: Math.ceil(memoryLabelMetrics.height)
 
-        implicitSize: usage.implicitHeight + memoryLabelHeight + thickness + Tokens.padding.largeIncreased * 2
+        FontMetrics {
+            id: usageMetrics
+
+            font: usage.font
+        }
+
+        implicitSize: Math.ceil(usageMetrics.height) + memoryLabelHeight + thickness + Tokens.padding.largeIncreased * 2
         startAngle: -225
         sweepAngle: 270
-        hasEndIndicator: !!quota && remainingUsage > 0
-        fgColour: remainingUsage > 0 ? accent : bgColour
-        value: remainingUsage
+        hasEndIndicator: value > 0
+        fgColour: value <= 0 ? bgColour : countingDown ? Colours.palette.m3error : accent
+        value: countingDown ? resetFraction : remainingUsage
 
         Accessible.role: Accessible.Grouping
         Accessible.name: accessibleLabel
@@ -88,6 +92,8 @@ Item {
                 return Tr.tr("Cached usage, refresh delayed");
             if (!hasReset)
                 return Tr.tr("%1 left, reset time unavailable").arg(usage.text);
+            if (exhausted)
+                return Tr.tr("Limit reached, %1 until reset").arg(usage.text);
             if (fullResetWindow)
                 return Tr.tr("%1 left, full reset window").arg(usage.text);
             return Tr.tr("%1 left, %2 until reset").arg(usage.text).arg(countdown.text);
@@ -120,9 +126,14 @@ Item {
 
             anchors.centerIn: parent
             anchors.verticalCenterOffset: Tokens.padding.extraSmall - gauge.memoryLabelHeight / 2
-            text: gauge.quota ? Strings.percentOne(gauge.remainingUsage) : "—"
+            width: gauge.size - 2 * (gauge.strokeWidth + Tokens.padding.medium)
+            height: Math.ceil(usageMetrics.height)
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
+            fontSizeMode: Text.HorizontalFit
+            text: gauge.countingDown ? gauge.resetText() : gauge.quota ? Strings.percentOne(gauge.remainingUsage) : "—"
             font: Tokens.font.title.builders.large.width(90).build()
-            color: gauge.quota ? gauge.accent : Colours.palette.m3onSurfaceVariant
+            color: gauge.exhausted ? Colours.palette.m3error : gauge.quota ? gauge.accent : Colours.palette.m3onSurfaceVariant
             Accessible.ignored: true
         }
 
@@ -131,7 +142,7 @@ Item {
 
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: usage.bottom
-            text: gauge.resetText()
+            text: gauge.countingDown ? gauge.resetLabel : gauge.resetText()
             font: Tokens.font.mono.small
             color: Colours.palette.m3onSurfaceVariant
             Accessible.ignored: true
@@ -139,6 +150,7 @@ Item {
 
         StyledRect {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: !gauge.exhausted
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Tokens.padding.extraSmall
             width: gauge.size * 0.6
@@ -147,7 +159,7 @@ Item {
             color: gauge.bgColour
 
             StyledRect {
-                width: parent.width * Math.min(1, gauge.secondsLeft / (gauge.resetWindowMins * 60))
+                width: parent.width * gauge.resetFraction
                 height: parent.height
                 radius: height / 2
                 color: gauge.accent
