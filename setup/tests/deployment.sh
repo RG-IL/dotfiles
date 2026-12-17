@@ -133,4 +133,24 @@ start_shell() { [[ "$1" == "$HOME/data/caelestia/shell/releases/initial" ]]; }
 FAKE
 if bash "$tmp/bin/activate"; then exit 1; fi
 [[ $(readlink "$shell_config") == "$first" && ! -L $shell_deploy/prepared ]]
+# Documentation, tests and CI should neither force a build nor enter the installation.
+mkdir -p "$repo"/{modules,docs,tests,.github/workflows} "$first/modules"
+echo original > "$repo/modules/Menu.qml"
+cp "$repo/modules/Menu.qml" "$first/modules/"
+git -C "$repo" add modules
+git -C "$repo" commit -qm interface
+git -C "$repo" rev-parse HEAD > "$first/.revision"
+touch "$repo"/{README.md,docs/guide.txt,tests/launcher.cjs,.github/workflows/lint.yml}
+git -C "$repo" add README.md docs tests .github
+git -C "$repo" commit -qm documentation
+reuse_shell_native "$repo" "$first" HEAD "$tmp/docs-only"
+[[ ! -e $tmp/docs-only/README.md && ! -e $tmp/docs-only/docs && ! -e $tmp/docs-only/tests && ! -e $tmp/docs-only/.github ]]
+echo changed > "$repo/modules/Menu.qml"
+git -C "$repo" commit -qam launcher
+reuse_shell_native "$repo" "$first" HEAD "$tmp/mixed"
+[[ $(<"$tmp/mixed/modules/Menu.qml") == changed && $(<"$first/modules/Menu.qml") == original ]]
+touch "$repo/CMakeLists.txt"
+git -C "$repo" add CMakeLists.txt
+git -C "$repo" commit -qm native
+if reuse_shell_native "$repo" "$first" HEAD "$tmp/native"; then exit 1; fi
 echo 'Deployment scenarios passed'

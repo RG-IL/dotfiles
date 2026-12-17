@@ -8,7 +8,7 @@
 
 ## Update and restart
 
-Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia** runs `caelestia update --noconfirm` for packages and dotfiles. It also fetches published daily and compares it with the active build. A newer descendant can be installed even when the official release is unchanged. Existing interface-only edits can reuse native modules. Native changes trigger a build. Local uncommitted work is never published by this check. A manual prepared build or rollback takes priority.
+Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia** runs `caelestia update --noconfirm` for packages and dotfiles. It also fetches published daily and compares it with the active build. A newer descendant can be installed even when the official release is unchanged. Existing interface-only edits can reuse native modules. Changes to root Markdown files, docs, tests and GitHub workflows do not trigger recompilation, even alongside supported interface edits. Native changes trigger a build. Local uncommitted work is never published by this check. A manual prepared build or rollback takes priority.
 
 Use `caelestia-shell-update --daily` to stage published daily without a package upgrade, including a deliberate retry after rollback. Use `caelestia-shell-pr --preview-cleanup` to list unreferenced builds. Successful activation cleans those builds while retaining the active, previous and prepared releases and their bases.
 

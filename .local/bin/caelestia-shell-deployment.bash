@@ -500,6 +500,7 @@ check_dashboard_overrides() {
 reuse_shell_native() {
     local repo=$1 active=$2 target=$3 dest=$4 from path changes
     local base=$active
+    local -a interface_files=()
     if [[ -f $active/.base-build ]]; then
         base="$shell_deploy/releases/$(<"$active/.base-build")"
     fi
@@ -510,18 +511,21 @@ reuse_shell_native() {
     while IFS= read -r path; do
         case "$path" in
             modules/*.qml|modules/*.js|services/*.qml|components/*.qml|assets/menu/bin/*|assets/menu/menu.jsonc) ;;
+            ''|docs/*|tests/*|.github/*) continue ;;
+            *.md|*.markdown) [[ $path != */* ]] || return 1; continue ;;
             *) return 1 ;;
         esac
         [[ -f $base/$path && ! -L $base/$path ]] || return 1
         [[ $(git -C "$repo" ls-tree "$target" -- "$path") =~ ^100(644|755)[[:space:]] ]] || return 1
+        interface_files+=("$path")
     done <<< "$changes"
     cp -a --reflink=auto "$base/." "$dest/" || exit 1
-    while IFS= read -r path; do
+    for path in "${interface_files[@]}"; do
         git -C "$repo" show "$target:$path" > "$dest/$path" || exit 1
         if [[ $path == assets/menu/bin/* ]]; then
             chmod 755 "$dest/$path" || exit 1
         fi
-    done <<< "$changes"
+    done
     rm -f "$dest/.startup-checked" "$dest/.packages"
-    printf 'Reusing native modules for daily interface changes.\n'
+    printf 'Reusing native modules for daily changes.\n'
 }
