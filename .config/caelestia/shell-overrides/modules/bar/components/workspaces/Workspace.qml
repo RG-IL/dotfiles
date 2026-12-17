@@ -29,7 +29,10 @@ Item {
     property string occupiedLabel
     property string label
 
-    readonly property list<HyprlandToplevel> toplevels: Hypr.toplevelsForWs(ws, GlobalConfig.bar.workspaces.ignoredTags)
+    // Wispr's transient pill signals dictation without taking an app icon slot.
+    readonly property list<HyprlandToplevel> workspaceWindows: Hypr.toplevelsForWs(ws, GlobalConfig.bar.workspaces.ignoredTags)
+    readonly property list<HyprlandToplevel> toplevels: workspaceWindows.filter(t => t.lastIpcObject?.initialTitle !== "Flow Status Indicator")
+    readonly property bool dictating: workspaceWindows.length > toplevels.length
     readonly property bool isOccupied: toplevels.length > 0
     readonly property bool hasWindows: isOccupied && showWindows && Config.bar.workspaces.maxWindowIcons > 0
     readonly property bool focused: !!ws && activeWsAddress === ws
