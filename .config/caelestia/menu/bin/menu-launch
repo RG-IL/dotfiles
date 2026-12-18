@@ -10,7 +10,8 @@ if (( $# == 2 )) &&
     grep -sFq '"general.config.filename", "zen-youtube.cfg"' /opt/zen-browser-bin/defaults/pref/zen-youtube.js &&
     grep -sFq 'about:blank#caelestia-webapp=' /opt/zen-browser-bin/zen-youtube.cfg; then
     encoded_url=$(jq -nr --arg url "$2" '$url | @uri')
-    launch=(setsid zen-browser --blank-window "about:blank#caelestia-webapp=$encoded_url")
+    marker="about:blank#caelestia-webapp=$encoded_url"
+    launch=(setsid zen-browser --blank-window "$marker")
     if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} || ! $2 =~ ^https?://([a-zA-Z0-9.-]+)([:/?#]|$) ]]; then
         exec "${launch[@]}"
     fi
@@ -19,18 +20,41 @@ if (( $# == 2 )) &&
     # Serialize launches until the new window has its own persistent site tag.
     host=${BASH_REMATCH[1],,}
     exec 9>"$XDG_RUNTIME_DIR/caelestia-webapp.lock"
-    flock -w 6 9 || exec "${launch[@]}" 9>&-
-    before=$(hyprctl clients -j | jq -c '[.[] | .address]') || exec "${launch[@]}" 9>&-
+    flock -w 20 9 || exec "${launch[@]}" 9>&-
+    before=$(hyprctl clients -j | jq -ce 'arrays | map(.address)') || exec "${launch[@]}" 9>&-
     "${launch[@]}" 9>&- &
-    for ((attempt=0; attempt<50; attempt++)); do
+
+    # Regular windows also start as "Zen Browser". Require the AutoConfig
+    # preface or the exact bootstrap URL, then follow that window as it navigates.
+    address= stable_id=
+    tag="caelweb-$host"
+    for ((attempt=0; attempt<100; attempt++)); do
         sleep 0.1
-        address=$(hyprctl clients -j | jq -r --argjson before "$before" '
-            first(.[] | select(.class == "zen" and .mapped) | .address
-                | select(. as $addr | $before | index($addr) == null)) // empty')
-        if [[ $address =~ ^0x[0-9a-f]+$ ]]; then
-            hyprctl dispatch "hl.dsp.window.tag({window = 'address:$address', tag = '+caelweb-$host'})" >/dev/null
-            break
+        candidate=$(hyprctl clients -j | jq -r --argjson before "$before" \
+            --arg marker "$marker" --arg tag "$tag" --arg address "$address" --arg id "$stable_id" '
+            def matches:
+                . == $marker or startswith($marker + " — ") or startswith("[" + $tag + "] ");
+            [.[] | select(.class == "zen" and .mapped == true)
+                | select(.address | strings | test("^0x[0-9a-f]+$"))
+                | select(.address as $addr | $before | index($addr) == null)
+                | select(if $address != "" then .address == $address and (.stableId // "" | tostring) == $id
+                         else (.initialTitle // "" | matches) or (.title // "" | matches) end)]
+            | if length == 1 then
+                .[0] | if (.tags // [] | index($tag)) then "done"
+                       elif any(.tags[]?; startswith("caelweb-")) then empty
+                       else [.address, .stableId // ""] | @tsv end
+              else empty end') || continue
+        [[ $candidate != done ]] || break
+        if [[ -z $candidate ]]; then
+            # Never retry against a recycled address after the window closes.
+            [[ -z $address ]] || break
+            continue
         fi
+        IFS=$'\t' read -r address stable_id <<< "$candidate"
+        [[ $address =~ ^0x[0-9a-f]+$ ]] || break
+        # Adding a tag is idempotent. Even a successful dispatch can be a
+        # no-op, so wait for the next client snapshot to confirm it.
+        hyprctl dispatch "hl.dsp.window.tag({window = 'address:$address', tag = '+$tag'})" >/dev/null || continue
     done
     exit 0
 fi
