@@ -313,6 +313,8 @@ Item {
                             return entry?.icon || win.appClass;
                         }
                         readonly property string symbol: {
+                            if (icon === "steam_icon_250900" || win.appClass === "Binding of Isaac: Rebirth")
+                                return "file://" + Paths.config + "/isaac-mark.svg";
                             if (icon === "com.mitchellh.ghostty" || win.appClass === "com.mitchellh.ghostty")
                                 return "file://" + Paths.config + "/ghostty-mark.svg";
                             const id = win.isCodex ? "codex" : entry?.id.toLowerCase();
