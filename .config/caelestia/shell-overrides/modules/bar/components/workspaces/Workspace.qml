@@ -315,11 +315,10 @@ Item {
                             if (icon === "com.mitchellh.ghostty" || win.appClass === "com.mitchellh.ghostty")
                                 return "file://" + Paths.config + "/ghostty-mark.svg";
                             const id = win.isCodex ? "codex" : entry?.id.toLowerCase();
-                            if (["codex", "zen", "youtube", "drive", "github", "gmail"].includes(id))
+                            if (["codex", "zen", "youtube", "drive", "github", "gmail", "steam"].includes(id))
                                 return "file://" + Paths.config + "/" + id + "-mark.svg";
 
                             const aliases = {
-                                "steam": "steam_tray_mono",
                                 "kdeconnect": "kdeconnect-tray-symbolic",
                                 "whatsapp": "whatsapp-tray",
                                 "spotify-client": "spotify-indicator",
