@@ -292,7 +292,8 @@ Item {
                         id: appLogo
 
                         anchors.centerIn: parent
-                        implicitSize: Math.round(win.implicitHeight * 0.82 / artwork.coverage)
+                        // The filled Steam disc has more visual weight than the outline icons.
+                        implicitSize: Math.round(win.implicitHeight * (icon === "steam" ? 0.74 : 0.82) / artwork.coverage)
                         asynchronous: true
                         readonly property var entry: {
                             const tags = win.modelData.lastIpcObject.tags ?? [];
@@ -315,10 +316,11 @@ Item {
                             if (icon === "com.mitchellh.ghostty" || win.appClass === "com.mitchellh.ghostty")
                                 return "file://" + Paths.config + "/ghostty-mark.svg";
                             const id = win.isCodex ? "codex" : entry?.id.toLowerCase();
-                            if (["codex", "zen", "youtube", "drive", "github", "gmail", "steam"].includes(id))
+                            if (["codex", "zen", "youtube", "drive", "github", "gmail"].includes(id))
                                 return "file://" + Paths.config + "/" + id + "-mark.svg";
 
                             const aliases = {
+                                "steam": "steam_tray_mono",
                                 "kdeconnect": "kdeconnect-tray-symbolic",
                                 "whatsapp": "whatsapp-tray",
                                 "spotify-client": "spotify-indicator",
