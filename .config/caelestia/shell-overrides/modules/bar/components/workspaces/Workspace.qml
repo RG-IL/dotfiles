@@ -312,6 +312,8 @@ Item {
                             return entry?.icon || win.appClass;
                         }
                         readonly property string symbol: {
+                            if (icon === "com.mitchellh.ghostty" || win.appClass === "com.mitchellh.ghostty")
+                                return "file://" + Paths.config + "/ghostty-mark.svg";
                             const id = win.isCodex ? "codex" : entry?.id.toLowerCase();
                             if (["codex", "zen", "youtube", "drive", "github", "gmail"].includes(id))
                                 return "file://" + Paths.config + "/" + id + "-mark.svg";
