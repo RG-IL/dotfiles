@@ -16,7 +16,7 @@
             "centerGap": 0.51
         },
         "wallpaperEnabled": true,
-        "wallpaperTransition": "InkSplash"
+        "wallpaperTransition": "Morph"
     },
     "bar": {
         "activeWindow": {
