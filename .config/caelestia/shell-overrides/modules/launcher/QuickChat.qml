@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.modules.launcher.services
 import Caelestia.Config
 import qs.components
 import qs.components.controls
@@ -15,41 +15,18 @@ Item {
     signal leave
     signal closeChat
 
-    property var models: []
-    property string modelId: ""
-    property string session: ""
-    property var rows: []
-    property var sessions: []
-    property string page: "chat"
-    property string request: ""
-    property string error: ""
-    readonly property bool busy: worker.running
+    readonly property var models: QuickChatSession.models
+    readonly property string modelId: QuickChatSession.modelId
+    readonly property var rows: QuickChatSession.rows
+    readonly property var sessions: QuickChatSession.sessions
+    readonly property string page: QuickChatSession.page
+    readonly property string error: QuickChatSession.error
+    readonly property bool busy: QuickChatSession.busy
+
+    onRowsChanged: Qt.callLater(showLatest)
 
     function nameOf(id: string): string {
         return id.replace(/^opencode\//, "").replace(/-free$/, "").replace(/-/g, " ").replace(/\b[a-z]/g, letter => letter.toUpperCase());
-    }
-
-    function run(action: string, extra: var): void {
-        if (busy)
-            return;
-        error = "";
-        request = JSON.stringify(Object.assign({action: action}, extra));
-        worker.running = true;
-    }
-
-    function addRow(items: var, entry: var): void {
-        if (entry.label !== "Step" && entry.label !== "Tool") {
-            items.push(entry);
-            return;
-        }
-        let group = items[items.length - 1];
-        if (!group?.steps) {
-            group = {steps: [], calls: 0, expanded: false};
-            items.push(group);
-        }
-        group.steps.push(entry);
-        if (entry.label === "Tool")
-            group.calls++;
     }
 
     function showLatest(): void {
@@ -58,47 +35,15 @@ Item {
             view.positionViewAtIndex(view.count - 1, ListView.Contain);
     }
 
-    function append(label: string, body: string): void {
-        const items = rows.slice();
-        addRow(items, {label, body});
-        rows = items;
-        Qt.callLater(showLatest);
-    }
-
-    function receive(data: var): void {
-        if (data.error)
-            error = data.error;
-        if (data.models) {
-            models = data.models;
-            modelId = models[0] || "";
-            if (!modelId)
-                error = "No free OpenCode models found.";
-        }
-        if (data.sessions)
-            sessions = data.sessions;
-        if (data.session)
-            session = data.session;
-        if (data.rows) {
-            const items = [];
-            for (const entry of data.rows)
-                addRow(items, entry);
-            rows = items;
-            page = "chat";
-            Qt.callLater(showLatest);
-        }
-        if (data.body)
-            append(data.label, data.body);
-    }
-
     function togglePage(target: string): void {
         if (busy)
             return;
-        error = "";
-        page = page === target ? "chat" : target;
+        QuickChatSession.error = "";
+        QuickChatSession.page = page === target ? "chat" : target;
         if (page === "history")
-            run("list", {});
+            QuickChatSession.run("list", {});
         else if (page === "models" && !models.length)
-            run("models", {});
+            QuickChatSession.run("models", {});
         else if (page === "chat")
             Qt.callLater(showLatest);
         input.forceActiveFocus();
@@ -108,10 +53,12 @@ Item {
         if (busy || index < 0 || index >= view.count)
             return;
         if (page === "models") {
-            modelId = models[index];
-            page = "chat";
+            QuickChatSession.modelId = models[index];
+            QuickChatSession.page = "chat";
         } else if (page === "history") {
-            run("load", {session: sessions[index].id});
+            QuickChatSession.run("load", {
+                session: sessions[index].id
+            });
         }
         input.forceActiveFocus();
     }
@@ -127,32 +74,19 @@ Item {
         if (!query || !modelId)
             return;
         input.clear();
-        append("You", query);
-        run("ask", {session, query, model: modelId});
+        QuickChatSession.append("You", query);
+        QuickChatSession.run("ask", {
+            session: QuickChatSession.session,
+            query,
+            model: modelId
+        });
     }
 
     Component.onCompleted: {
         input.text = initialText;
         input.forceActiveFocus();
-        run("models", {});
-    }
-
-    Process {
-        id: worker
-        command: [(Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/caelestia/menu/bin/launcher-chat"]
-        stdinEnabled: true
-        onStarted: {
-            write(root.request + "\n");
-            stdinEnabled = false;
-        }
-        stdout: SplitParser {
-            onRead: data => root.receive(JSON.parse(data))
-        }
-        onExited: code => {
-            stdinEnabled = true;
-            if (code !== 0)
-                root.error = "Chat stopped.";
-        }
+        QuickChatSession.open();
+        Qt.callLater(showLatest);
     }
 
     Row {
@@ -179,13 +113,10 @@ Item {
             type: IconTextButton.Tonal
             onClicked: {
                 if (root.busy) {
-                    worker.running = false;
+                    QuickChatSession.stop();
                     return;
                 }
-                root.session = "";
-                root.rows = [];
-                root.page = "chat";
-                root.error = "";
+                QuickChatSession.newChat();
                 input.clear();
                 input.forceActiveFocus();
             }
@@ -219,7 +150,9 @@ Item {
             border.color: Qt.alpha(Colours.palette.m3primary, 0.42)
             color: activity ? Colours.palette.m3secondaryContainer : answer ? Qt.tint(Colours.palette.m3surfaceContainer, Qt.alpha(Colours.palette.m3primary, hover.hovered ? 0.16 : 0.08)) : hover.hovered || (!chat && ListView.isCurrentItem) ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surfaceContainer
 
-            HoverHandler { id: hover }
+            HoverHandler {
+                id: hover
+            }
             TapHandler {
                 onTapped: {
                     if (row.activity) {
@@ -317,7 +250,7 @@ Item {
         wrapMode: Text.Wrap
         maximumLineCount: 3
         elide: Text.ElideRight
-        text: root.error || (root.busy ? "Working…" : root.page !== "chat" ? (root.page === "history" ? "Choose a conversation to continue" : "Choose a free OpenCode model") : "Can run commands without asking  ·  Click a message to copy")
+        text: root.error || (root.busy ? "Working…" : root.page !== "chat" ? (root.page === "history" ? "Choose a conversation to continue" : "Choose a free OpenCode model") : (root.rows.length ? "Click a message to copy" : ""))
         color: root.error ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
     }
 
