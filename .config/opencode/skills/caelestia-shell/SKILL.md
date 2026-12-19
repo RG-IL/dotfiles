@@ -15,6 +15,14 @@ Raphael wants every requested change to his local Caelestia Shell or launcher ap
 
 This standing permission covers the local build, deployment, reload, and restart needed for the requested changes. Package upgrades, upstream updates, commits, and pushes require separate authorization.
 
+## Verify changes with Computer Use
+
+Raphael authorizes routine hands-on testing of his Caelestia desktop without asking again. After applying each user-facing change, use Computer Use on the desktop running the changed shell. If that tool is unavailable or controls a different machine, use local Hyprland and Wayland tools such as `hyprctl`, `ydotool`, and `grim`. Check the focused output, scale, and target before sending input. Capture only the relevant area and inspect the result.
+
+Exercise the changed behavior through its actual controls. For a shortcut, press the key combination and verify both opening and closing. For a visual change, inspect the rendered layout. For a bug fix, repeat the reported sequence. Use disposable data for destructive flows. Preserve existing work, stop sending input if focus changes unexpectedly, and close any test UI you opened.
+
+Use focused automated checks for underlying logic. If desktop access is unavailable, run the checks that are possible and state which interactions remain unverified. Report what you actually tested.
+
 ## Find the right copy
 
 - Personal settings and update scripts are versioned in `~/dotfiles`. Their live counterparts are under `~/.config` and `~/.local/bin`. Some live settings are regular files, so compare them with the tracked copies before editing. Preserve any local differences and apply the requested change to both when it should take effect on this machine and survive a fresh setup.
@@ -22,6 +30,12 @@ This standing permission covers the local build, deployment, reload, and restart
 - `~/.config/quickshell/caelestia` points to the active, versioned build under `~/.local/share/caelestia/shell/releases/`. Use `readlink -e ~/.config/quickshell/caelestia` and `cat ~/.config/quickshell/caelestia/.revision` to identify what is running. Use the active build to inspect current behavior, and make changes in the appropriate source or override directory below. Keep installed build files read-only during customization.
 
 ## Choose where to edit
+
+Follow Raphael's explicit placement instructions first. Otherwise check where the feature is maintained and follow the existing pattern. Put reusable shell features, launcher behavior, and fixes in the fork's `daily` branch even when they only change QML. Keep personal preferences, key combinations, and machine-specific customizations in dotfiles. Split a change across both when each has a clear role.
+
+If the best location is unclear after checking both, or both options fit equally well, ask Raphael which he prefers before editing. Briefly explain the tradeoff. Keep changes out of upstream and PR branches unless explicitly requested.
+
+Quick Chat is an example. Its UI and session service live under `modules/launcher/` on `daily`, the global shortcut handler in `daemons/Shortcuts.qml`, and the menu entry and OpenCode helper under `assets/menu/`. Its Super+Space binding and personal prompt (`~/.config/caelestia/menu/launcher-chat.txt`) belong in dotfiles.
 
 | Change | Live path or source |
 | --- | --- |
@@ -41,7 +55,7 @@ When settings and behavior disagree, compare the installed QML with the matching
 
 The bundled audio visualiser runs in the desktop background. With `background.visualiser.enabled` on, `autoHide` hides it when tiled windows are present. Disabling auto-hide keeps it behind windows. Test on an empty workspace during playback. If the bars are too thin, check `centerGap` and `spacing` against `services.visualiserBars` per side.
 
-For QML-only changes, copy the relevant file from the build you intend to customize into `shell-overrides/`, preserving its relative path. For example, an override of `modules/launcher/MenuList.qml` goes in `~/.config/caelestia/shell-overrides/modules/launcher/MenuList.qml`. The updater accepts `shell.qml` and `.qml`, `.js`, or `.mjs` files under `components/`, `daemons/`, `modules/`, `services/`, and `utils/`. `caelestia-shell-update --apply-overrides` uses a prepared build when available, otherwise the active build. Check for an existing prepared build before choosing the source file. The command tests and stages the result using the existing native modules. New release builds apply these overrides again.
+For a personal QML override, copy the relevant file from the build you intend to customize into `shell-overrides/`, preserving its relative path. The updater accepts `shell.qml` and `.qml`, `.js`, or `.mjs` files under `components/`, `daemons/`, `modules/`, `services/`, and `utils/`. `caelestia-shell-update --apply-overrides` uses a prepared build when available, otherwise the active build. Check for an existing prepared build before choosing the source file. The command tests and stages the result using the existing native modules. New release builds apply these overrides again.
 
 Caelestia's wallpaper-driven palette takes precedence over `favorite-theme` for shell visuals. Bind colors to the same `Colours.palette` roles as neighboring components, such as `m3surface` for surfaces and `m3onSurface` for text. Keep these bindings live so customized objects follow wallpaper and scheme changes with the rest of the shell. Verify that behavior when testing a visual change.
 
@@ -70,4 +84,4 @@ Run `~/dotfiles/setup/tests/run` after changes crossing setup, deployment and th
 
 - In dotfiles run `python3 setup/tests/setup.py` for Stow reruns, ownership and Glow rollback, `bash setup/tests/updates.sh` for interactive and menu update dispatch, and `bash setup/tests/deployment.sh` for release, conflict, stale build and recovery scenarios.
 - In each affected shell checkout run `node --test tests/launcher.cjs` and `bash tests/launcher-helpers.sh`. Follow the checkout’s `.github/workflows/lint.yml` for QML. On revisions using Lexim, build native modules, generate tooling with offscreen Quickshell as in CI, then run `lexim check`. The legacy dotfiles helper `caelestia-shell-check` requires `scripts/qml-lint-conventions.py` and only works on revisions that include it. Compare unrelated warnings with the base revision.
-- For a built candidate, source `~/dotfiles/.local/bin/caelestia-shell-deployment.bash` in Bash and use `check_shell_startup "$install_dir" "$log_file"` with the installed candidate and a private temporary log. This checks isolated Wayland startup and IPC. Separately verify Apps search, newest clipboard focus with pins, preview consent and empty picker layout in a live session when authorized. Report what was actually exercised.
+- For a built candidate, source `~/dotfiles/.local/bin/caelestia-shell-deployment.bash` in Bash and use `check_shell_startup "$install_dir" "$log_file"` with the installed candidate and a private temporary log. This checks isolated Wayland startup and IPC. Separately verify Apps search, newest clipboard focus with pins, preview consent and empty picker layout in a live session when those behaviors are affected.
