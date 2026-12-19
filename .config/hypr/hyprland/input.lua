@@ -7,6 +7,7 @@ hl.config({
         repeat_delay       = 250,
         repeat_rate        = 35,
         focus_on_close     = 1,
+        force_no_accel     = true,
 
         touchpad           = {
             natural_scroll       = true,
