@@ -140,6 +140,7 @@ return {
 
     -- Misc
     kbLauncher                 = "SUPER + SUPER_L",
+    kbQuickChat                = "SUPER + SPACE",
     kbSession                  = "CTRL + ALT + Delete",
     kbShowSidebar              = "SUPER + N",
     kbClearNotifs              = "CTRL + ALT + C",

@@ -51,6 +51,7 @@ local function extend_keybind(base, suffix)
 end
 
 -- Launcher
+create_bind(vars.kbQuickChat, hl.dsp.global("caelestia:quickChat"))
 local launcher_default = normalise_keybind("SUPER + SUPER_L")
 create_bind(
     vars.kbLauncher,

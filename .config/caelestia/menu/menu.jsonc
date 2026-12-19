@@ -1,1 +1,8 @@
-{}
+{
+  "trigger.ai": {
+    "icon": "auto_awesome",
+    "label": "Quick Chat",
+    "aliases": ["ai", "chatbot", "opencode", "ask"],
+    "internal": "ai"
+  }
+}
