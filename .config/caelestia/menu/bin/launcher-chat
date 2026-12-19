@@ -37,15 +37,25 @@ def session_path(sid):
 def transcript(sid):
     exported = json.loads(cli("session", "export", sid))
     rows = []
-    for msg in exported["messages"]:
+    messages = exported["messages"]
+    for index, msg in enumerate(messages):
         if msg["type"] == "user":
             rows.append(dict(label="You", body=msg["text"].removeprefix(INTRO).strip()))
         elif msg["type"] == "assistant":
+            following = messages[index + 1] if index + 1 < len(messages) else {}
+            complete = (msg.get("finish") == "stop" and following.get("type") == "idle"
+                        and following.get("outcome") == "succeeded")
+            text = []
             for part in msg["content"]:
                 if part["type"] == "text":
-                    rows.append(dict(label="OpenCode", body=part["text"]))
+                    text.append(part["text"])
                 elif part["type"] == "tool":
+                    if text:
+                        rows.append(dict(label="Step", body="\n\n".join(text)))
+                        text.clear()
                     rows.append(dict(label="Tool", body=part["state"].get("input", {}).get("command") or part["name"]))
+            if text:
+                rows.append(dict(label="Final answer" if complete else "Step", body="\n\n".join(text)))
     return rows
 
 
@@ -66,7 +76,10 @@ def ask(query, model, sid):
         signal.signal(signal.SIGTERM, stop)
         proc.stdin.write(("" if sid else INTRO) + query)
         proc.stdin.close()
-        answered = False
+        # A text event can be a preamble to another tool call.
+        pending = []
+        finish = None
+        failed = False
         indexed = False
         for line in proc.stdout:
             event = json.loads(line)
@@ -78,16 +91,25 @@ def ask(query, model, sid):
                 emit(session=sid)
                 indexed = True
             part = event.get("part", {})
+            if event["type"] in ("step_start", "tool_use", "error"):
+                if pending:
+                    emit(label="Step", body="\n\n".join(pending))
+                    pending.clear()
+                finish = None
             if event["type"] == "tool_use":
                 command = part.get("state", {}).get("input", {}).get("command")
                 emit(label="Tool", body=command or part.get("tool", "Tool"))
             elif event["type"] == "text":
-                emit(label="OpenCode", body=part["text"])
-                answered = True
+                pending.append(part["text"])
+            elif event["type"] == "step_finish":
+                finish = part.get("reason")
             elif event["type"] == "error":
                 emit(error=event["error"].get("message", "OpenCode failed."))
-                answered = True
-        if proc.wait() or not answered:
+                failed = True
+        complete = proc.wait() == 0 and not failed and finish == "stop"
+        if pending:
+            emit(label="Final answer" if complete else "Step", body="\n\n".join(pending))
+        if not failed and (not complete or not pending):
             emit(error="OpenCode stopped without a full reply. Try a different model.")
 
 

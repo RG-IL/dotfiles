@@ -37,9 +37,32 @@ Item {
         worker.running = true;
     }
 
+    function addRow(items: var, entry: var): void {
+        if (entry.label !== "Step" && entry.label !== "Tool") {
+            items.push(entry);
+            return;
+        }
+        let group = items[items.length - 1];
+        if (!group?.steps) {
+            group = {steps: [], calls: 0, expanded: false};
+            items.push(group);
+        }
+        group.steps.push(entry);
+        if (entry.label === "Tool")
+            group.calls++;
+    }
+
+    function showLatest(): void {
+        view.forceLayout();
+        if (view.count)
+            view.positionViewAtIndex(view.count - 1, ListView.Contain);
+    }
+
     function append(label: string, body: string): void {
-        rows = [...rows, {label, body}];
-        Qt.callLater(() => view.positionViewAtEnd());
+        const items = rows.slice();
+        addRow(items, {label, body});
+        rows = items;
+        Qt.callLater(showLatest);
     }
 
     function receive(data: var): void {
@@ -56,9 +79,12 @@ Item {
         if (data.session)
             session = data.session;
         if (data.rows) {
-            rows = data.rows;
+            const items = [];
+            for (const entry of data.rows)
+                addRow(items, entry);
+            rows = items;
             page = "chat";
-            Qt.callLater(() => view.positionViewAtEnd());
+            Qt.callLater(showLatest);
         }
         if (data.body)
             append(data.label, data.body);
@@ -74,7 +100,7 @@ Item {
         else if (page === "models" && !models.length)
             run("models", {});
         else if (page === "chat")
-            Qt.callLater(() => view.positionViewAtEnd());
+            Qt.callLater(showLatest);
         input.forceActiveFocus();
     }
 
@@ -183,15 +209,23 @@ Item {
             required property var modelData
             required property int index
             readonly property bool chat: root.page === "chat"
+            readonly property bool activity: chat && !!modelData.steps
+            readonly property bool answer: chat && modelData.label === "Final answer"
+            property bool expanded: activity && modelData.expanded
             width: view.width
             height: copy.implicitHeight + Tokens.padding.medium * 2
             radius: Tokens.rounding.medium
-            color: hover.hovered || (!chat && ListView.isCurrentItem) ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surfaceContainer
+            border.width: answer ? 1 : 0
+            border.color: Qt.alpha(Colours.palette.m3primary, 0.42)
+            color: activity ? Colours.palette.m3secondaryContainer : answer ? Qt.tint(Colours.palette.m3surfaceContainer, Qt.alpha(Colours.palette.m3primary, hover.hovered ? 0.16 : 0.08)) : hover.hovered || (!chat && ListView.isCurrentItem) ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surfaceContainer
 
             HoverHandler { id: hover }
             TapHandler {
                 onTapped: {
-                    if (row.chat)
+                    if (row.activity) {
+                        row.expanded = !row.expanded;
+                        row.modelData.expanded = row.expanded;
+                    } else if (row.chat)
                         Quickshell.clipboardText = row.modelData.body;
                     else
                         root.select(row.index);
@@ -203,13 +237,47 @@ Item {
                 y: Tokens.padding.medium
                 width: parent.width - x * 2
                 spacing: Tokens.spacing.small
-                StyledText {
+                Row {
                     visible: row.chat
-                    text: row.modelData.label || ""
-                    color: Colours.palette.m3primary
-                    font: Tokens.font.label.small
+                    spacing: Tokens.spacing.small
+                    MaterialIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: row.activity || row.answer
+                        text: row.activity ? "terminal" : "check_circle"
+                        color: heading.color
+                        fill: row.answer ? 1 : 0
+                    }
+                    StyledText {
+                        id: heading
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: {
+                            if (!row.activity)
+                                return row.modelData.label || "";
+                            const n = row.modelData.calls;
+                            return n ? n + (n === 1 ? " tool call" : " tool calls") : "Intermediate steps";
+                        }
+                        color: row.activity ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3primary
+                        font: Tokens.font.label.medium
+                    }
+                    MaterialIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: row.activity
+                        text: row.expanded ? "expand_less" : "expand_more"
+                        color: heading.color
+                    }
+                }
+                Repeater {
+                    model: row.activity && row.expanded ? row.modelData.steps : []
+                    delegate: StyledText {
+                        required property var modelData
+                        width: copy.width
+                        wrapMode: Text.Wrap
+                        color: Colours.palette.m3onSecondaryContainer
+                        text: (modelData.label === "Tool" ? "› " : "") + modelData.body
+                    }
                 }
                 StyledText {
+                    visible: !row.activity
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: row.chat ? row.modelData.body || "" : root.page === "models" ? root.nameOf(String(row.modelData)) : row.modelData.date + "    " + row.modelData.title
