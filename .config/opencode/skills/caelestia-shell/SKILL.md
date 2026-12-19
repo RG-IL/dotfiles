@@ -5,11 +5,15 @@ description: Customize, troubleshoot, or update Raphael's Caelestia Shell (also 
 
 # Customize Caelestia Shell
 
-## Leave local updates to Raphael
+## Apply local changes automatically
 
-Raphael runs the updater himself. Only run `caelestia-shell-update` (including `--daily`, `--apply-overrides` and `--rebuild`), `caelestia update`, or equivalent deployment commands when he explicitly asks you to perform that operation. A request to edit, test, commit or push does not authorize staging a shell build, activating it or restarting the shell.
+Raphael wants every requested change to his local Caelestia Shell or launcher applied and verified in the same task. After focused tests pass, activate the changes without asking for confirmation or handing him commands to run. Follow any explicit request to defer activation or limit work to a review, test, or separate PR.
 
-Run focused tests without deploying. After any requested commit or push, stop there. If a local update is needed, briefly tell Raphael which command he can run. When he explicitly requests a build or update, keep verbose output in a temporary log and report only the outcome and relevant errors.
+- For added, edited, or removed shell overrides, run `caelestia-shell-update --apply-overrides`. After successful staging, activate the validated candidate with `caelestia-shell-pr`. Verify the active files, shell IPC, and affected behavior.
+- For settings and helpers that reload automatically, verify the live change. For Hyprland bindings, validate the configuration, run `hyprctl reload` when needed, and confirm the binding with `hyprctl binds -j`.
+- For local shell source changes, build and validate the intended revision before activation. Preserve unrelated prepared work. If validation fails, leave the running shell intact, fix the issue and retry. Keep verbose logs in a temporary file and report the outcome or any unresolved blocker.
+
+This standing permission covers the local build, deployment, reload, and restart needed for the requested changes. Package upgrades, upstream updates, commits, and pushes require separate authorization.
 
 ## Find the right copy
 
@@ -37,7 +41,7 @@ When settings and behavior disagree, compare the installed QML with the matching
 
 The bundled audio visualiser runs in the desktop background. With `background.visualiser.enabled` on, `autoHide` hides it when tiled windows are present. Disabling auto-hide keeps it behind windows. Test on an empty workspace during playback. If the bars are too thin, check `centerGap` and `spacing` against `services.visualiserBars` per side.
 
-For QML-only changes, copy the relevant file from the build you intend to customize into `shell-overrides/`, preserving its relative path. For example, an override of `modules/launcher/MenuList.qml` goes in `~/.config/caelestia/shell-overrides/modules/launcher/MenuList.qml`. The updater accepts `shell.qml` and `.qml`, `.js`, or `.mjs` files under `components/`, `daemons/`, `modules/`, `services/`, and `utils/`. `caelestia-shell-update --apply-overrides` uses a prepared build when available, otherwise the active build. Check for an existing prepared build before choosing the source file. The command tests and stages the result using the existing native modules. After removing an override, Raphael can rerun the command to restore the bundled file. New release builds apply these overrides again.
+For QML-only changes, copy the relevant file from the build you intend to customize into `shell-overrides/`, preserving its relative path. For example, an override of `modules/launcher/MenuList.qml` goes in `~/.config/caelestia/shell-overrides/modules/launcher/MenuList.qml`. The updater accepts `shell.qml` and `.qml`, `.js`, or `.mjs` files under `components/`, `daemons/`, `modules/`, `services/`, and `utils/`. `caelestia-shell-update --apply-overrides` uses a prepared build when available, otherwise the active build. Check for an existing prepared build before choosing the source file. The command tests and stages the result using the existing native modules. New release builds apply these overrides again.
 
 Caelestia's wallpaper-driven palette takes precedence over `favorite-theme` for shell visuals. Bind colors to the same `Colours.palette` roles as neighboring components, such as `m3surface` for surfaces and `m3onSurface` for text. Keep these bindings live so customized objects follow wallpaper and scheme changes with the rest of the shell. Verify that behavior when testing a visual change.
 
@@ -48,7 +52,7 @@ Caelestia's wallpaper-driven palette takes precedence over `favorite-theme` for 
 - Keep custom source commits on `daily` and push them when authorized. The updater merges into the published `origin/daily` history. Keep force pushes, upstream pushes, and PR work outside routine personal updates.
 - A manually prepared build, including a local QML override or a repair from `caelestia-shell-update --rebuild`, activates with **Ctrl+Super+Alt+R** or `caelestia-shell-pr`. `caelestia-shell-pr --rollback` returns to the previous installed build. `--start` starts the active build and is used by Hyprland at login. `setup.sh` prepares the first build on a fresh install.
 
-Validate the smallest affected surface. Use strict JSON checks for `shell.json` and `cli.json`, the menu parser for JSONC, and `bash -n` for Bash helpers. `qs -c caelestia ipc show` lists the active shell's IPC commands. Invoke package updates, deployment, restarts, commits, or pushes only when they are part of the user's request.
+Validate the smallest affected surface. Use strict JSON checks for `shell.json` and `cli.json`, the menu parser for JSONC, and `bash -n` for Bash helpers. `qs -c caelestia ipc show` lists the active shell's IPC commands.
 
 ## Keep personal setup separate from shared launcher changes
 
