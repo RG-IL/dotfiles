@@ -248,7 +248,7 @@ Item {
                         width: 48
                         height: 48
                         property real coverage: 0.875
-                        readonly property string url: available ? appLogo.source.toString() : ""
+                        readonly property string url: available && !appLogo.isSteamTray ? appLogo.source.toString() : ""
                         property string previousUrl
 
                         onUrlChanged: {
@@ -292,8 +292,9 @@ Item {
                         id: appLogo
 
                         anchors.centerIn: parent
-                        // The filled Steam disc has more visual weight than the outline icons.
-                        implicitSize: Math.round(win.implicitHeight * (icon === "steam" ? 0.74 : 0.82) / artwork.coverage)
+                        // Papirus draws the Steam disc in the middle 16 of 24 pixels.
+                        readonly property bool isSteamTray: icon === "steam" && symbol !== ""
+                        implicitSize: Math.round(win.implicitHeight * (isSteamTray ? 0.75 * 24 / 16 : 0.82 / artwork.coverage))
                         asynchronous: true
                         readonly property var entry: {
                             const tags = win.modelData.lastIpcObject.tags ?? [];
