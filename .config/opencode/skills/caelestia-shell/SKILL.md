@@ -35,7 +35,7 @@ Follow Raphael's explicit placement instructions first. Otherwise check where th
 
 If the best location is unclear after checking both, or both options fit equally well, ask Raphael which he prefers before editing. Briefly explain the tradeoff. Keep changes out of upstream and PR branches unless explicitly requested.
 
-Quick Chat is an example. Its UI and session service live under `modules/launcher/` on `daily`, the global shortcut handler in `daemons/Shortcuts.qml`, and the menu entry and OpenCode helper under `assets/menu/`. Its Super+Space binding and personal prompt (`~/.config/caelestia/menu/launcher-chat.txt`) belong in dotfiles.
+Quick Chat is an example. Its UI and session service live under `modules/launcher/` on `daily`, the global shortcut handler in `daemons/Shortcuts.qml`, and the menu entry and OpenCode helper under `assets/menu/`. Its Super+Space binding belongs in dotfiles. Forward user messages to OpenCode without adding instructions.
 
 | Change | Live path or source |
 | --- | --- |
