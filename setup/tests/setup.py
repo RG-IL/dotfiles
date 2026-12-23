@@ -57,6 +57,27 @@ class SetupTests(unittest.TestCase):
         old["packages"]["caelestia-shell"] = "caelestia-shell-daily"
         self.assertEqual(json.loads(path.read_text()), old)
 
+    def test_opencode_service_password(self):
+        provision = runpy.run_path(ROOT / "setup/opencode-service.py")["provision"]
+        first = self.home / "one/service.json"
+        second = self.home / "two/service.json"
+        provision(first)
+        provision(second)
+        password = json.loads(first.read_text())["password"]
+        self.assertGreaterEqual(len(password), 43)
+        self.assertNotEqual(password, json.loads(second.read_text())["password"])
+        self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+
+        config = {"password": password, "port": 4096}
+        first.write_text(json.dumps(config))
+        provision(first)
+        self.assertEqual(json.loads(first.read_text()), config)
+        provision(first, rotate=True)
+        updated = json.loads(first.read_text())
+        self.assertNotEqual(updated["password"], password)
+        self.assertEqual(updated["port"], 4096)
+        self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+
     def test_fresh_stow_and_repeat(self):
         repo = self.home / "dotfiles"
         files = subprocess.check_output(["git","ls-files","-co","--exclude-standard","-z"],cwd=ROOT)
@@ -66,9 +87,14 @@ class SetupTests(unittest.TestCase):
             path = repo / name
             path.parent.mkdir(parents=True,exist_ok=True)
             shutil.copy2(ROOT/name, path, follow_symlinks=False)
+        (repo / ".config/opencode/service.json").write_text('{"password":"fixture"}')
         env = {"HOME":str(self.home),"PATH":"/usr/bin","CODEX_HOME":str(self.home/".codex")}
         for _ in range(2):
             subprocess.run(["python3",repo/"setup/stow-dotfiles.py",repo,self.home,self.state],env=env,check=True)
+            subprocess.run(["python3",repo/"setup/opencode-service.py"],env=env,check=True)
+            service = self.home / ".config/opencode/service.json"
+            self.assertFalse(service.is_symlink())
+            self.assertNotEqual(json.loads(service.read_text())["password"], "fixture")
             subprocess.run([repo/"setup/link-tools"],env=env,check=True)
         self.assertTrue((self.home/".codex/skills/caelestia-shell/SKILL.md").is_file())
         self.assertTrue((self.home/".local/bin/caelestia-shell-update").is_file())

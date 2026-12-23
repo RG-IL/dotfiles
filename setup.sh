@@ -99,6 +99,7 @@ if ask "Install the optional Zen web-app hook? This runs privileged browser Auto
 fi
 python3 "$dotfiles_dir/setup/own-configs.py"
 python3 "$dotfiles_dir/setup/stow-dotfiles.py" "$dotfiles_dir" "$HOME" "$state_home/dotfiles-setup"
+python3 "$dotfiles_dir/setup/opencode-service.py"
 "$dotfiles_dir/setup/link-tools"
 "$HOME/.local/bin/caelestia-shell-update" --setup
 # On an existing system, keep the stock files until the fork passes startup.
