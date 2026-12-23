@@ -22,5 +22,5 @@ if [[ $(pacman -Q caelestia-shell-daily 2>/dev/null || true) != "caelestia-shell
     artifact=$(PKGDEST="$work" makepkg --packagelist)
     sudo pacman -U --needed "$artifact"
 fi
-[[ $(pacman -Qq caelestia-shell) == caelestia-shell-daily ]]
+[[ $(pacman -Qq caelestia-shell-daily) == caelestia-shell-daily ]]
 python3 "$src/record-provider.py"

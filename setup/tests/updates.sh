@@ -26,7 +26,7 @@ echo "qs $*" >> "$HOME/log"
 MOCK
 cat > "$tmp/bin/pacman" <<'MOCK'
 #!/bin/bash
-if [[ "$*" == "-Qq caelestia-shell" ]]; then
+if [[ "$*" == "-Qq caelestia-shell-daily" ]]; then
     [[ -e $HOME/provider ]] || exit 1
     echo caelestia-shell-daily
     exit 0

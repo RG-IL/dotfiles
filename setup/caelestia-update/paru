@@ -9,7 +9,7 @@ if [[ ${1:-} == -S || ${1:-} == -D ]]; then
     targets=0
     for arg; do
         if [[ $arg == caelestia-shell ]]; then
-            [[ $(pacman -Qq caelestia-shell) == caelestia-shell-daily ]] || {
+            [[ $(pacman -Qq caelestia-shell-daily) == caelestia-shell-daily ]] || {
                 echo 'Install the daily shell provider before syncing Caelestia packages.' >&2
                 exit 1
             }
