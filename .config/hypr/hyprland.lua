@@ -80,5 +80,17 @@ if maybe_create(home .. "/.config/caelestia/hypr-user.lua") then
     require("hypr-user")
 end
 
--- HyprMod managed settings
-require("hyprland-gui")
+-- Shared shortcut overrides
+hl.unbind("SUPER + T")
+hl.bind("SUPER + Return", hl.dsp.exec_cmd("ghostty +new-window"))
+hl.unbind("SUPER + W")
+hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("browser=$(xdg-settings get default-web-browser); gtk-launch \"${browser%.desktop}\""))
+hl.unbind("SUPER + CTRL + V")
+hl.bind("SUPER + CTRL + V", hl.dsp.global("caelestia:clipboard"))
+
+-- HyprMod writes per-machine display settings here.
+local gui = io.open(hypr .. "/hyprland-gui.lua", "r")
+if gui then
+    gui:close()
+    require("hyprland-gui")
+end

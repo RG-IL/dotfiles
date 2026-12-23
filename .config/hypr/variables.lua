@@ -114,8 +114,7 @@ return {
     kbTodoWs                   = "SUPER + R",
 
     -- Apps
-    -- NOTE: kbTerminal/kbBrowser are overridden by hyprland-gui.lua (loaded last).
-    -- Edit the GUI overrides there, not here.
+    -- Shared shortcut overrides are at the end of hyprland.lua.
     kbTerminal                 = "SUPER + T",
     kbBrowser                  = "SUPER + W",
     kbEditor                   = "SUPER + C",

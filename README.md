@@ -14,6 +14,10 @@ the Tailscale and Proton VPN services. The Steam option enables Arch's multilib
 repository. Setup installs [Wispr Flow Glow](.config/wispr-flow/README.md) and
 opens the Qylock SDDM theme picker near the end.
 
+Displays use their preferred mode, automatic positioning and scale 1 by default.
+HyprMod saves machine-specific overrides in `~/.config/hypr/hyprland-gui.lua`.
+Git and Stow ignore this file. Back it up separately before reinstalling.
+
 ### First login
 
 - Copy your wallpapers to `~/Pictures/Wallpapers` and choose one in Caelestia

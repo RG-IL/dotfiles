@@ -16,3 +16,4 @@ pre-stow
 \.zwc$
 ^/\.config/systemd/user/default\.target\.wants/tailscale-systray\.service$
 ^/\.config/opencode/service\.json$
+^/\.config/hypr/hyprland-gui\.lua$
