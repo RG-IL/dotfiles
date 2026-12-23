@@ -4,6 +4,8 @@ pkgver=1
 pkgrel=1
 pkgdesc="Runtime dependencies and version lookup for the locally deployed Caelestia fork"
 arch=('any')
+# This package contains only a shell script. Avoid a phantom debug archive in --packagelist.
+options=('!debug')
 url='https://github.com/RG-IL/shell'
 provides=('caelestia-shell')
 conflicts=('caelestia-shell' 'caelestia-shell-git')
