@@ -19,6 +19,13 @@ class SetupTests(unittest.TestCase):
         self.home = Path(work.name)
         self.state = self.home / ".local/state"
 
+    def test_wifi_ignores_invalid_rows_and_preserves_colons(self):
+        scan = runpy.run_path(ROOT / ".local/bin/wifi")["scan"]
+        prefix = ":90:WPA2:00:11:22:33:44:55:"
+        output = prefix + "bad\u2028name\nshort\n\n" + prefix + "Cafe:West\n"
+        with patch("subprocess.check_output", return_value=output):
+            self.assertEqual([row[3] for row in scan()], ["Cafe:West"])
+
     def test_ownership_is_repeatable_and_keeps_files(self):
         migrate = runpy.run_path(ROOT / "setup/own-configs.py")["migrate"]
         state = self.state / "caelestia"
