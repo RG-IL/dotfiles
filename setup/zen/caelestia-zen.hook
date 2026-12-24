@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = zen-browser-bin
+
+[Action]
+Description = Restoring Caelestia web app windows for Zen
+When = PostTransaction
+Exec = /usr/local/lib/caelestia-zen/restore
