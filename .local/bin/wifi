@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Plain terminal Wi-Fi picker using NetworkManager."""
+import curses
+import subprocess
+
+
+def scan():
+    output = subprocess.check_output([
+        "nmcli", "-t", "-e", "no", "-f", "IN-USE,SIGNAL,SECURITY,BSSID,SSID",
+        "device", "wifi", "list", "--rescan", "auto"
+    ], text=True)
+    networks = {}
+    for line in output.splitlines():
+        active, signal, security, rest = line.split(":", 3)
+        bssid, name = rest[:17], rest[18:]
+        if not name or not name.isprintable():
+            continue
+        key = name, security
+        row = (active == "*", int(signal), bssid, name, security or "open")
+        if key not in networks or row[:2] > networks[key][:2]:
+            networks[key] = row
+    return sorted(networks.values(), reverse=True)
+
+
+def choose(screen):
+    if curses.has_colors():
+        curses.use_default_colors()
+    curses.curs_set(0)
+    rows = scan()
+    index = 0
+    while True:
+        height, width = screen.getmaxyx()
+        screen.erase()
+        def draw(y, text):
+            if 0 <= y < height and width > 1:
+                try:
+                    screen.addnstr(y, 0, text, width - 1)
+                except curses.error:
+                    pass
+        draw(0, " Wi-Fi     ↑↓ move   Enter connect   r refresh   q quit")
+        count = max(1, height - 2)
+        start = max(0, index - count + 1)
+        if not rows:
+            draw(2, " No networks found")
+        for i, (active, signal, _, name, security) in enumerate(rows[start:start+count], start):
+            draw(i-start+2, f" {'›' if i == index else ' '} {'*' if active else ' '} {signal:3}%  {security:14}  {name}")
+        key = screen.getch()
+        if key in (27, ord("q")):
+            return None
+        if key in (curses.KEY_UP, ord("k")):
+            index = max(0, index-1)
+        elif key in (curses.KEY_DOWN, ord("j")) and rows:
+            index = min(len(rows)-1, index+1)
+        elif key == ord("r"):
+            rows, index = scan(), 0
+        elif key in (10, 13, curses.KEY_ENTER) and rows:
+            return rows[index]
+
+
+if __name__ == "__main__":
+    try:
+        selected = curses.wrapper(choose)
+        if selected and not selected[0]:
+            raise SystemExit(subprocess.call([
+                "nmcli", "--ask", "device", "wifi", "connect", selected[2]
+            ]))
+    except (KeyboardInterrupt, subprocess.CalledProcessError):
+        raise SystemExit(1)
