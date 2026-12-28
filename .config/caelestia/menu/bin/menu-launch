@@ -2,61 +2,50 @@
 # Keep existing menu-launch shortcuts pointed at the active deployment.
 set -euo pipefail
 
-# The Web App installer passes an HTTP(S) URL as its only launch argument.
-# Use Zen's unsynced window so Caelestia remains the app's only launcher.
-if (( $# == 2 )) &&
-    [[ $1 == webapp && $2 =~ ^https?:// ]] &&
-    command -v zen-browser >/dev/null &&
-    grep -sFq '"general.config.filename", "zen-youtube.cfg"' /opt/zen-browser-bin/defaults/pref/zen-youtube.js &&
-    grep -sFq 'about:blank#caelestia-webapp=' /opt/zen-browser-bin/zen-youtube.cfg; then
-    encoded_url=$(jq -nr --arg url "$2" '$url | @uri')
-    marker="about:blank#caelestia-webapp=$encoded_url"
-    launch=(setsid zen-browser --blank-window "$marker")
-    if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} || ! $2 =~ ^https?://([a-zA-Z0-9.-]+)([:/?#]|$) ]]; then
-        exec "${launch[@]}"
-    fi
-
-    # Zen gives unsynced windows the same class as regular browser windows.
-    # Serialize launches until the new window has its own persistent site tag.
+# Zen resolves an unknown taskbar ID by site and container. Zen stores
+# the site origin as its start URL when registering a new app.
+if (( $# == 2 )) && [[ $1 == webapp && $2 =~ ^https?://([a-zA-Z0-9.-]+)(:[0-9]+)?([/?#]|$) ]] &&
+    command -v zen-browser >/dev/null; then
     host=${BASH_REMATCH[1],,}
-    exec 9>"$XDG_RUNTIME_DIR/caelestia-webapp.lock"
-    flock -w 20 9 || exec "${launch[@]}" 9>&-
-    before=$(hyprctl clients -j | jq -ce 'arrays | map(.address)') || exec "${launch[@]}" 9>&-
-    "${launch[@]}" 9>&- &
-
-    # Regular windows also start as "Zen Browser". Require the AutoConfig
-    # preface or the exact bootstrap URL, then follow that window as it navigates.
-    address= stable_id=
-    tag="caelweb-$host"
-    for ((attempt=0; attempt<100; attempt++)); do
-        sleep 0.1
-        candidate=$(hyprctl clients -j | jq -r --argjson before "$before" \
-            --arg marker "$marker" --arg tag "$tag" --arg address "$address" --arg id "$stable_id" '
-            def matches:
-                . == $marker or startswith($marker + " — ") or startswith("[" + $tag + "] ");
-            [.[] | select(.class == "zen" and .mapped == true)
-                | select(.address | strings | test("^0x[0-9a-f]+$"))
-                | select(.address as $addr | $before | index($addr) == null)
-                | select(if $address != "" then .address == $address and (.stableId // "" | tostring) == $id
-                         else (.initialTitle // "" | matches) or (.title // "" | matches) end)]
-            | if length == 1 then
-                .[0] | if (.tags // [] | index($tag)) then "done"
-                       elif any(.tags[]?; startswith("caelweb-")) then empty
-                       else [.address, .stableId // ""] | @tsv end
-              else empty end') || continue
-        [[ $candidate != done ]] || break
-        if [[ -z $candidate ]]; then
-            # Never retry against a recycled address after the window closes.
-            [[ -z $address ]] || break
-            continue
-        fi
-        IFS=$'\t' read -r address stable_id <<< "$candidate"
-        [[ $address =~ ^0x[0-9a-f]+$ ]] || break
-        # Adding a tag is idempotent. Even a successful dispatch can be a
-        # no-op, so wait for the next client snapshot to confirm it.
-        hyprctl dispatch "hl.dsp.window.tag({window = 'address:$address', tag = '+$tag'})" >/dev/null || continue
-    done
-    exit 0
+    origin=${BASH_REMATCH[0]%[/?#]}
+    zen="${XDG_CONFIG_HOME:-$HOME/.config}/zen"
+    profile=$(sed -n 's/^Default=//p' "$zen/installs.ini" 2>/dev/null | head -1) || profile=
+    if [[ -n $profile ]] && ! grep -sFxq 'user_pref("browser.taskbarTabs.enabled", false);' "$zen/$profile/prefs.js" &&
+        { grep -sFxq 'user_pref("browser.taskbarTabs.enabled", true);' "$zen/$profile/prefs.js" ||
+          grep -sFxq 'pref("browser.taskbarTabs.enabled", true);' /opt/zen-browser-bin/defaults/pref/zen-youtube.js; }; then
+        apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+        # Keep the Caelestia shortcut and its custom icon. Hide only a new
+        # desktop entry Zen generates for this launch, never a user's pin.
+        declare -A pins=()
+        for file in "$apps"/zen.webapp-*.desktop; do
+            [[ ! -f $file ]] || pins[$file]=1
+        done
+        id=$(jq -r --arg origin "$origin" 'first(.taskbarTabs[] |
+            select(.userContextId == 0 and (.startUrl | rtrimstr("/")) == $origin) | .id) // empty' \
+            "$zen/$profile/taskbartabs/taskbartabs.json" 2>/dev/null) || id=
+        setsid zen-browser -taskbar-tab "${id:-caelestia}" -new-window "$2" -profile "$zen/$profile" -container 0 &
+        for ((attempt=0; attempt<60; attempt++)); do
+            sleep 0.15
+            for file in "$apps"/zen.webapp-*.desktop; do
+                [[ -f $file && ! -L $file ]] || continue
+                class=${file##*/}
+                class=${class%.desktop}
+                [[ $class =~ ^zen\.webapp-[a-f0-9-]{36}$ ]] || continue
+                grep -Fq "\"-taskbar-tab\" \"${class#zen.webapp-}\" \"-new-window\" \"$origin\"" "$file" || continue
+                grep -Fq "\"-profile\" \"$zen/$profile\" \"-container\" \"0\"" "$file" || continue
+                if [[ ! ${pins[$file]+exists} ]]; then
+                    sed -i '/^\[Desktop Entry\]$/a NoDisplay=true' "$file"
+                    pins[$file]=1
+                fi
+                [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || exit 0
+                addr=$(hyprctl clients -j | jq -r --arg class "$class" 'first(.[] | select(.class == $class and .mapped) | .address) // empty') || continue
+                [[ $addr =~ ^0x[0-9a-f]+$ ]] || continue
+                hyprctl dispatch "hl.dsp.window.tag({window = 'address:$addr', tag = '+caelweb-$host'})" >/dev/null
+                exit 0
+            done
+        done
+        exit 0
+    fi
 fi
 
 helper="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia/assets/menu/bin/menu-launch"

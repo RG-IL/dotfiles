@@ -84,7 +84,8 @@ end
 hl.unbind("SUPER + T")
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("ghostty +new-window"))
 hl.unbind("SUPER + W")
-hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("browser=$(xdg-settings get default-web-browser); gtk-launch \"${browser%.desktop}\""))
+hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("browser=$(xdg-settings get default-web-browser); if [ \"$browser\" = zen.desktop ]; then exec zen-browser --browser; fi; gtk-launch \"${browser%.desktop}\""), { description = "Browser" })
+
 hl.unbind("SUPER + CTRL + V")
 hl.bind("SUPER + CTRL + V", hl.dsp.global("caelestia:clipboard"))
 
