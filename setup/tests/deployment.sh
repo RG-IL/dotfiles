@@ -25,7 +25,7 @@ exec {update_lock_fd}>"$shell_deploy/update.lock"
 pacman() { cat "$HOME/packages"; }
 printf '%s\n' 'openai-codex 1' 'qt6-base 1' 'quickshell-git 1' 'libqalculate 1' 'caelestia-lib 1' > "$HOME/packages"
 check_shell_startup() { echo check >> "$tmp/log"; [[ ! -f "$tmp/broken" ]]; }
-run_official_update() { echo upgrade >> "$tmp/log"; }
+run_package_update() { echo upgrade >> "$tmp/log"; }
 activate_shell_update() { echo activate >> "$tmp/log"; }
 cmake() {
     echo compile >> "$tmp/log"

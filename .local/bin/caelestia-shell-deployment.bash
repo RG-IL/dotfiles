@@ -366,9 +366,9 @@ prepare_shell() (
 
     if [[ $mode == --noconfirm ]]; then
         if [[ $action == daily ]]; then
-            run_official_update routine
+            run_package_update routine
         else
-            run_official_update
+            run_package_update
         fi
         flock "$publish_lock"
         refresh_shell_state "$active"

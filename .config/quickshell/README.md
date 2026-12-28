@@ -8,11 +8,11 @@
 
 ## Update and restart
 
-Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia** runs `caelestia update --noconfirm` for packages and dotfiles. It also fetches published daily and compares it with the active build. A newer descendant can be installed even when the official release is unchanged. Existing interface-only edits can reuse native modules. Changes to root Markdown files, docs, tests and GitHub workflows do not trigger recompilation, even alongside supported interface edits. Native changes trigger a build. Local uncommitted work is never published by this check. A manual prepared build or rollback takes priority.
+Push launcher code changes to `daily` on `RG-IL/shell`. **Update → Caelestia** runs `paru -Syu --noconfirm` for system and AUR packages. Stow owns the desktop configs, so this skips the official dots migration and its required compositor selection. It also fetches published daily and compares it with the active build. A newer descendant can be installed even when the official release is unchanged. Existing interface-only edits can reuse native modules. Changes to root Markdown files, docs, tests and GitHub workflows do not trigger recompilation, even alongside supported interface edits. Native changes trigger a build. Local uncommitted work is never published by this check. A manual prepared build or rollback takes priority.
 
 Use `caelestia-shell-update --daily` to stage published daily without a package upgrade, including a deliberate retry after rollback. Use `caelestia-shell-pr --preview-cleanup` to list unreferenced builds. Successful activation cleans those builds while retaining the active, previous and prepared releases and their bases.
 
-The menu and interactive Zsh `caelestia update` skip Paru’s development lookup for quickshell-git during routine upgrades. New stable shell releases keep the full lookup in the menu. After Paru upgrades packages, `setup/caelestia-update/paru` checks Quickshell against the loaded Qt version before the CLI runs its hooks. If the check fails, it rebuilds quickshell-git once and checks again. A failed repair stops the update before shell activation. Direct Paru and pacman commands bypass this wrapper.
+The menu and interactive Zsh `caelestia update` skip Paru’s development lookup for quickshell-git during routine upgrades. New stable shell releases keep the full lookup in the menu. After Paru upgrades packages, `setup/caelestia-update/paru` checks Quickshell against the loaded Qt version. If the check fails, it rebuilds quickshell-git once and checks again. A failed repair stops the update before shell activation. Direct Paru and pacman commands bypass this wrapper.
 
 The dashboard-baseline file records reviewed upstream originals. When a hash changes, reconcile the displayed diff with your override and update the baseline using the new original’s commit and SHA-256.
 
@@ -54,3 +54,10 @@ the existing result. A failed check leaves the
 running shell in place. Run `~/dotfiles/setup/tests/run` to exercise setup,
 update, recovery and launcher behavior without upgrading the machine.
 Pass a shell checkout path as the first argument to test a different branch.
+
+
+## Checking CLI upgrades
+
+Run `bash setup/tests/cli-migration.sh` from the dotfiles checkout. The standard test suite also runs this check when local dots state and a cached checkout exist. To try a candidate before installation, set `CAELESTIA_TEST_CLI` to its absolute executable path. Its libraries must be available on the host.
+
+The test runs offline in Bubblewrap with copied configuration and state, a local Git source, read-only package databases and a stand-in for Paru. It reports the known compositor rejection separately from the menu and Zsh checks. Unexpected CLI errors, changed configuration or state, and missed package upgrades fail the test.

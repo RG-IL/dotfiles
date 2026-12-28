@@ -46,39 +46,39 @@ fi
 MOCK
 chmod +x "$tmp/bin/"*
 source "$root/.local/bin/caelestia-shell-update"
-run_official_update routine
-run_official_update
-zsh -f -c 'source "$1"; caelestia update; caelestia update --help; caelestia shell' _ "$root/.config/zsh/aliases.zsh"
+run_package_update routine
+run_package_update
+zsh -f -c 'source "$1"; caelestia update; caelestia update --noconfirm; caelestia update --help; caelestia shell' _ "$root/.config/zsh/aliases.zsh"
 sed "s|$root/.local/bin/../../setup|setup|g" "$tmp/log" > "$tmp/actual"
 diff -u "$tmp/actual" - <<'EXPECTED'
-update --noconfirm
 paru -Syu --noconfirm --ignoredevel quickshell-git
 qs --private-check-compat
 python3 setup/wispr-flow.py
-update --noconfirm
 paru -Syu --noconfirm
 qs --private-check-compat
 python3 setup/wispr-flow.py
-update
 paru -Syu --ignoredevel quickshell-git
+qs --private-check-compat
+python3 setup/wispr-flow.py
+paru -Syu --noconfirm --ignoredevel quickshell-git
 qs --private-check-compat
 python3 setup/wispr-flow.py
 update --help
 shell
 EXPECTED
 touch "$tmp/warnings"
-run_official_update routine 2>"$tmp/stderr"
+run_package_update routine 2>"$tmp/stderr"
 [[ $(cat "$tmp/stderr") == 'warning: quickshell-git: another warning' ]]
 rm "$tmp/warnings"
 touch "$tmp/upgrade-failed"
 : > "$tmp/log"
-if run_official_update routine; then exit 1; fi
+if run_package_update routine; then exit 1; fi
 if grep -Eq '^(qs |python3 |paru -S )' "$tmp/log"; then exit 1; fi
 rm "$tmp/upgrade-failed"
 for scenario in repaired fail still-broken; do
     : > "$tmp/log"
     touch "$tmp/broken" "$tmp/$scenario"
-    if run_official_update routine 2>"$tmp/errors"; then
+    if run_package_update routine 2>"$tmp/errors"; then
         [[ $scenario == repaired && ! -e $tmp/broken ]]
     else
         [[ $scenario != repaired ]]

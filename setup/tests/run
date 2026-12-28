@@ -5,6 +5,7 @@ repo=${1:-$HOME/Projects/caelestia-shell}
 python3 "$tests/setup.py"
 bash "$tests/zen-restore.sh"
 bash "$tests/updates.sh"
+bash "$tests/cli-migration.sh"
 bash "$tests/menu-launch.sh"
 bash "$tests/deployment.sh"
 cd "$repo"
