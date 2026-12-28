@@ -75,19 +75,13 @@ if ! command -v paru >/dev/null; then
     )
 fi
 paru -S --needed caelestia-cli
-if [[ ! -s "$state_home/caelestia/dots-state.json" ]]; then
+# Stow owns the compositor and desktop files. CLI 2's installer requires
+# a managed compositor and would deploy a second set of configs.
+if ! pacman -Qq caelestia-shell &>/dev/null && ! pacman -Qq caelestia-shell-git &>/dev/null; then
     "$dotfiles_dir/setup/caelestia-shell-daily/install"
-    # The fork is built after Stow. Defer the install hook's first launch to login.
-    mkdir "$work/bootstrap"
-    cat > "$work/bootstrap/caelestia" <<'HOOK'
-#!/usr/bin/env bash
-if [[ $1 == shell && $2 == -d ]]; then exit 0; fi
-exec "$CAELESTIA_OFFICIAL_CLI" "$@"
-HOOK
-    chmod +x "$work/bootstrap/caelestia"
-    CAELESTIA_OFFICIAL_CLI="$(type -P caelestia)" CAELESTIA_PARU="$(type -P paru)" \
-        PATH="$work/bootstrap:$dotfiles_dir/setup/caelestia-update:$PATH" \
-        caelestia install --aur-helper paru --disable-components micro,firefox,fish,foot,starship,hypr,fastfetch,btop
+fi
+if [[ ! -s "$state_home/caelestia/scheme.json" ]]; then
+    caelestia scheme set -n caelestia
 fi
 sudo pacman -S --needed - <"$dotfiles_dir/packages.txt"
 paru -S --needed - <"$dotfiles_dir/aur-packages.txt"

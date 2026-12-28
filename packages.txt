@@ -22,6 +22,7 @@ efibootmgr
 eza
 fastfetch
 fd
+frameworkintegration
 fzf
 ghostty
 git
@@ -59,7 +60,9 @@ openai-codex
 opencode
 pacman-contrib
 papirus-icon-theme
+pipewire
 pipewire-alsa
+pipewire-audio
 pipewire-jack
 pipewire-pulse
 polkit-gnome
@@ -75,6 +78,7 @@ qt6-virtualkeyboard
 rebuild-detector
 ripgrep
 sddm
+slurp
 speedtest-cli
 stow
 sudo
@@ -89,6 +93,7 @@ unzip
 vlc
 vlc-plugin-ffmpeg
 wget
+wireplumber
 wl-clip-persist
 wl-clipboard
 xdg-desktop-portal-hyprland

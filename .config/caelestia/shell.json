@@ -187,7 +187,6 @@
             "apps": true,
             "pickers": true,
             "schemes": true,
-            "variants": true,
             "wallpapers": true
         },
         "vimKeybinds": false
@@ -198,7 +197,6 @@
     },
     "services": {
         "clockFormat": "TwentyFourHour",
-        "smartScheme": true,
         "visualiserBars": 120,
         "weatherUnits": "Celsius"
     },

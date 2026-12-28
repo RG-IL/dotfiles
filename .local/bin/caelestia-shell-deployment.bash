@@ -133,10 +133,20 @@ recheck_shell_startup() (
         touch -- "$release/.startup-checked"
 )
 
+# CLI 2 looks in XDG data locations. Follow activation and rollback via
+# the stable config link, without replacing another installation's manifest.
+link_shell_manifest() {
+    local file=caelestia/components/caelestia-shell.ini
+    local source="$shell_config/share/$file" dest="${XDG_DATA_HOME:-$HOME/.local/share}/$file"
+    [[ -s $source && ! -e $dest && ! -L $dest ]] || return 0
+    mkdir -p -- "${dest%/*}" && ln -sT -- "$source" "$dest"
+}
+
 publish_shell() {
     local release=$1 mode=$2
     if [[ "$mode" == --setup && ! -e "$shell_config" && ! -L "$shell_config" ]]; then
-        point_shell_link "$release" "$shell_config"
+        point_shell_link "$release" "$shell_config" || return 1
+        link_shell_manifest
     else
         point_shell_link "$release" "$shell_deploy/prepared" || return 1
         if [[ "$mode" != --noconfirm ]]; then
@@ -217,7 +227,8 @@ resolve_shell_target() {
             return ;;
         --setup)
             if shell_ready "$active"; then
-                ensure_shell_valid "$active"
+                ensure_shell_valid "$active" || return 1
+                link_shell_manifest
                 return
             fi
             plan[action]=install
@@ -451,6 +462,7 @@ stop_shell() {
 
 start_shell() (
     local target=$1
+    link_shell_manifest || echo "Could not expose shell version to the CLI." >&2
     export QML_IMPORT_PATH="$target/build/qml"
     export QML2_IMPORT_PATH="$target/build/qml"
     export CAELESTIA_LIB_DIR="$target/build/lib"
@@ -538,6 +550,11 @@ reuse_shell_native() {
             chmod 755 "$dest/$path" || exit 1
         fi
     done
+    local manifest="$dest/share/caelestia/components/caelestia-shell.ini" revision
+    if [[ -f $manifest ]]; then
+        revision=$(git -C "$repo" rev-parse --verify "$target^{commit}") || return 1
+        sed -i "s/^GitRevision=.*/GitRevision=$revision/" "$manifest" || exit 1
+    fi
     rm -f "$dest/.startup-checked" "$dest/.packages"
     printf 'Reusing native modules for daily changes.\n'
 }

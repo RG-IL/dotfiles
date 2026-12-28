@@ -22,7 +22,11 @@ def migrate(state_dir, repo):
     manifest = tomllib.loads((path.parent / "dots/manifest.toml").read_text())
     kept = set(manifest.get("packages", []))
     removed = set()
-    for component in manifest["components"]:
+    members = manifest.get("components")
+    if members is None:
+        # CLI 2 can refresh the manifest before migrating a legacy state file.
+        members = [member for group in manifest["groups"] for member in group["members"]]
+    for component in members:
         if component["name"] in components:
             removed.update(component.get("packages", []))
         elif component["name"] in state["enabled_components"]:

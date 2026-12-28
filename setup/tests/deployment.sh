@@ -48,6 +48,15 @@ rm "$modern/build/lib/version"
 mkdir -p "$modern/share/caelestia/components"
 printf '[Component]\nVersion=1\n' > "$modern/share/caelestia/components/caelestia-shell.ini"
 shell_ready "$modern"
+manifest="$XDG_DATA_HOME/caelestia/components/caelestia-shell.ini"
+publish_shell "$modern" --setup
+link_shell_manifest
+[[ $manifest -ef $modern/share/caelestia/components/caelestia-shell.ini ]]
+rm "$manifest"
+echo other > "$manifest"
+link_shell_manifest
+[[ $(<"$manifest") == other ]]
+rm "$shell_config"
 shell_matches_release "$modern" "$repo" v1 "$stable" "$stable"
 if shell_matches_release "$modern" "$repo" v2 "$stable" "$stable"; then exit 1; fi
 
@@ -157,7 +166,12 @@ reuse_shell_native "$repo" "$first" HEAD "$tmp/docs-only"
 [[ ! -e $tmp/docs-only/README.md && ! -e $tmp/docs-only/docs && ! -e $tmp/docs-only/tests && ! -e $tmp/docs-only/.github ]]
 echo changed > "$repo/modules/Menu.qml"
 git -C "$repo" commit -qam launcher
+ini=share/caelestia/components/caelestia-shell.ini
+mkdir -p "$first/${ini%/*}"
+echo GitRevision=original > "$first/$ini"
 reuse_shell_native "$repo" "$first" HEAD "$tmp/mixed"
+[[ $(<"$tmp/mixed/$ini") == "GitRevision=$(git -C "$repo" rev-parse HEAD)" ]]
+[[ $(<"$first/$ini") == GitRevision=original ]]
 [[ $(<"$tmp/mixed/modules/Menu.qml") == changed && $(<"$first/modules/Menu.qml") == original ]]
 touch "$repo/CMakeLists.txt"
 git -C "$repo" add CMakeLists.txt

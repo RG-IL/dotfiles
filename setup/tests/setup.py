@@ -27,12 +27,18 @@ class SetupTests(unittest.TestCase):
             self.assertEqual([row[3] for row in scan()], ["Cafe:West"])
 
     def test_ownership_is_repeatable_and_keeps_files(self):
+        self.check_ownership("components", "")
+
+    def test_legacy_state_with_cli2_manifest(self):
+        self.check_ownership("groups.members", '[[groups]]\nname="compositor"\n')
+
+    def check_ownership(self, section, header):
         migrate = runpy.run_path(ROOT / "setup/own-configs.py")["migrate"]
         state = self.state / "caelestia"
         (state / "dots").mkdir(parents=True)
-        (state / "dots/manifest.toml").write_text(
-            '[[components]]\nname="hypr"\npackages=["hyprland","git"]\n'
-            '[[components]]\nname="tools"\npackages=["git"]\n')
+        (state / "dots/manifest.toml").write_text(header +
+            f'[[{section}]]\nname="hypr"\npackages=["hyprland","git"]\n'
+            f'[[{section}]]\nname="tools"\npackages=["git"]\n')
         user = self.home / "hyprland.lua"
         user.write_text("personal")
         db = state / "dots-state.json"

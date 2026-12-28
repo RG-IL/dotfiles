@@ -26,8 +26,8 @@ the fork's runtime dependencies installed. The actual shell and native modules
 come from the versioned user build. Paru continues to upgrade `caelestia-cli`
 and `quickshell-git` normally under the update policy above.
 
-On a fresh machine, setup installs the provider before the CLI provisions
-dotfiles. On an existing machine, it checks the fork before replacing the
+On a fresh machine, setup installs the provider and packages directly,
+initializes a missing colour scheme and lets Stow deploy the desktop. On an existing machine, it checks the fork before replacing the
 stock package. Run `~/dotfiles/setup/caelestia-shell-daily/install` to migrate
 a machine that already has a working fork. Pacman may ask to remove the
 conflicting stock package in the same transaction. The installer backs up
