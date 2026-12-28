@@ -23,7 +23,7 @@ git -C "$repo" push -q origin daily
 mkdir -p "$shell_deploy/releases" "$XDG_CONFIG_HOME/quickshell"
 exec {update_lock_fd}>"$shell_deploy/update.lock"
 pacman() { cat "$HOME/packages"; }
-printf '%s\n' 'openai-codex 1' 'qt6-base 1' 'quickshell-git 1' 'libqalculate 1' > "$HOME/packages"
+printf '%s\n' 'openai-codex 1' 'qt6-base 1' 'quickshell-git 1' 'libqalculate 1' 'caelestia-lib 1' > "$HOME/packages"
 check_shell_startup() { echo check >> "$tmp/log"; [[ ! -f "$tmp/broken" ]]; }
 run_official_update() { echo upgrade >> "$tmp/log"; }
 activate_shell_update() { echo activate >> "$tmp/log"; }
@@ -41,6 +41,16 @@ fixture() {
     touch "$1/shell.qml" "$1/build/qml/Caelestia/"{Config,Services}/qmldir
     ln -s /usr/bin/true "$1/build/lib/version"
 }
+# v2.7 ships a component manifest instead of the version executable.
+modern="$tmp/modern"
+fixture "$modern"
+rm "$modern/build/lib/version"
+mkdir -p "$modern/share/caelestia/components"
+printf '[Component]\nVersion=1\n' > "$modern/share/caelestia/components/caelestia-shell.ini"
+shell_ready "$modern"
+shell_matches_release "$modern" "$repo" v1 "$stable" "$stable"
+if shell_matches_release "$modern" "$repo" v2 "$stable" "$stable"; then exit 1; fi
+
 first=$shell_deploy/releases/initial
 fixture "$first"
 echo "$stable" > "$first/.revision"
@@ -71,7 +81,7 @@ validate_prepared_shell "$tmp/manual"
 sed -i 's/openai-codex 1/openai-codex 2/' "$HOME/packages"
 update v1 "$stable" > "$tmp/output" 2>&1
 [[ ! -s "$tmp/output" && $(cat "$tmp/log") == upgrade ]]
-for package in qt6-base quickshell-git libqalculate; do
+for package in qt6-base quickshell-git libqalculate caelestia-lib; do
     sed -i "s/^$package 1$/$package 2/" "$HOME/packages"
     update v1 "$stable"
     [[ $(cat "$tmp/log") == $'upgrade\ncheck' ]]

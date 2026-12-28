@@ -55,7 +55,7 @@ run_official_update() (
 if [[ ${1:-} == shell ]]; then
     for arg in "${@:2}"; do
         case "$arg" in
-            -r|--restart)
+            -r|--restart|restart)
                 exit 0
                 ;;
         esac

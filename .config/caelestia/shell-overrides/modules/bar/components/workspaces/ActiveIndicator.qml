@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Caelestia.Components
 import Caelestia.Config
+import Caelestia.Scheme
 import qs.components
 import qs.components.effects
 import qs.services
@@ -43,7 +44,7 @@ StyledRect {
     y: start + mask.y
     implicitHeight: end - start
     radius: Tokens.rounding.full
-    color: Colours.palette.m3primary
+    color: Colours.palette.primary
 
     // Keep the moving highlight beneath the workspace label and app icons.
     gradient: activeWs?.dictating ? dictationGlow : null
@@ -53,12 +54,12 @@ StyledRect {
 
         GradientStop {
             position: 0
-            color: Qt.tint(root.color, Qt.alpha(Colours.palette.m3primaryContainer, 0.18))
+            color: Qt.tint(root.color, Qt.alpha(Colours.palette.primaryContainer, 0.18))
         }
 
         GradientStop {
             position: 0.5
-            color: Colours.palette.m3inverseSurface
+            color: Colours.palette.inverseSurface
 
             SequentialAnimation on position {
                 running: root.visible && !!root.activeWs?.dictating && Tokens.anim.durations.scale > 0
@@ -81,7 +82,7 @@ StyledRect {
 
         GradientStop {
             position: 1
-            color: Qt.tint(root.color, Qt.alpha(Colours.palette.m3primaryContainer, 0.18))
+            color: Qt.tint(root.color, Qt.alpha(Colours.palette.primaryContainer, 0.18))
         }
     }
 
@@ -109,8 +110,8 @@ StyledRect {
         id: colouriser
 
         source: root.mask
-        sourceColor: Colours.palette.m3onSurface
-        colorizationColor: Colours.palette.m3onPrimary
+        sourceColor: Colours.palette.onSurface
+        colorizationColor: Colours.palette.onPrimary
 
         x: 0
         y: -parent.start

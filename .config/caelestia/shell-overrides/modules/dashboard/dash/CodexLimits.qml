@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.Config
+import Caelestia.Scheme
 import Caelestia.I18n
 import qs.components
 import qs.components.controls
@@ -36,7 +37,7 @@ Item {
 
             accessibleLabel: Tr.tr("Codex 5-hour limit")
             durationMinutes: 300
-            accent: Colours.palette.m3primary
+            accent: Colours.palette.primary
             visible: !weekly.exhausted
             resetLabel: Tr.tr("5-hour")
         }
@@ -47,7 +48,7 @@ Item {
             accessibleLabel: Tr.tr("Codex weekly limit")
             resetLabel: Tr.tr("Weekly")
             durationMinutes: 10080
-            accent: Colours.palette.m3tertiary
+            accent: Colours.palette.tertiary
         }
     }
 
@@ -80,7 +81,7 @@ Item {
         startAngle: -225
         sweepAngle: 270
         hasEndIndicator: value > 0
-        fgColour: value <= 0 ? bgColour : countingDown ? Colours.palette.m3error : accent
+        fgColour: value <= 0 ? bgColour : countingDown ? Colours.palette.error : accent
         value: countingDown ? resetFraction : remainingUsage
 
         Accessible.role: Accessible.Grouping
@@ -133,7 +134,7 @@ Item {
             fontSizeMode: Text.HorizontalFit
             text: gauge.countingDown ? gauge.resetText() : gauge.quota ? Strings.percentOne(gauge.remainingUsage) : "—"
             font: Tokens.font.title.builders.large.width(90).build()
-            color: gauge.exhausted ? Colours.palette.m3error : gauge.quota ? gauge.accent : Colours.palette.m3onSurfaceVariant
+            color: gauge.exhausted ? Colours.palette.error : gauge.quota ? gauge.accent : Colours.palette.onSurfaceVariant
             Accessible.ignored: true
         }
 
@@ -144,7 +145,7 @@ Item {
             anchors.top: usage.bottom
             text: gauge.countingDown ? gauge.resetLabel : gauge.resetText()
             font: Tokens.font.mono.small
-            color: Colours.palette.m3onSurfaceVariant
+            color: Colours.palette.onSurfaceVariant
             Accessible.ignored: true
         }
 

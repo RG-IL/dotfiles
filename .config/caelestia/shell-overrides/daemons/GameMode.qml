@@ -94,7 +94,7 @@ Scope {
         target: Hypr
     }
 
-    IpcHandler {
+    InternalIpc.Handler {
         function isEnabled(): bool {
             return RuntimeState.gameMode;
         }

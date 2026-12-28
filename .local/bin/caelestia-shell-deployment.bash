@@ -21,14 +21,14 @@ shell_ready() {
     [[ -n "$1" && -f "$1/shell.qml" &&
         -f "$1/build/qml/Caelestia/Config/qmldir" &&
         -f "$1/build/qml/Caelestia/Services/qmldir" &&
-        -x "$1/build/lib/version" ]]
+        ( -x "$1/build/lib/version" || -s "$1/share/caelestia/components/caelestia-shell.ini" ) ]]
 }
 
 shell_package_state() (
     set -o pipefail
     # Track the shell runtime and native plugin dependencies, not desktop apps.
     LC_ALL=C pacman -Q | grep -E \
-        -e '^(quickshell(-git)?|qt6-[^ ]+|caelestia-shell(-git)?) ' \
+        -e '^(quickshell(-git)?|qt6-[^ ]+|caelestia-lib(-git)?|caelestia-shell(-git)?) ' \
         -e '^(aubio|libcava|cava|libpipewire|libqalculate|ddcutil|lm_sensors|networkmanager) ' \
         -e '^(glibc|libstdc[+][+]|gcc-libs|mesa|libglvnd|wayland|libdrm|libxcb|jemalloc|cpptrace) ' |
         sha256sum
@@ -68,10 +68,11 @@ check_shell_startup() {
     if ! timeout -k 2 20 bwrap --unshare-all --die-with-parent --new-session --clearenv \
         --ro-bind / / --tmpfs "$HOME" --tmpfs /run --tmpfs /tmp --dev /dev --proc /proc \
         --ro-bind "$release" /run/caelestia-test/shell --chdir /tmp \
-        --setenv HOME "$HOME" --setenv PATH /usr/bin \
+        --setenv HOME "$HOME" --setenv SHELL /bin/bash --setenv PATH /usr/bin \
         --setenv XDG_RUNTIME_DIR /run/caelestia-test/runtime \
         --setenv XDG_CONFIG_HOME /tmp/config --setenv XDG_CONFIG_DIRS /tmp/config \
         --setenv XDG_DATA_HOME /tmp/data \
+        --setenv XDG_DATA_DIRS /run/caelestia-test/shell/share:/usr/local/share:/usr/share \
         --setenv XDG_STATE_HOME /tmp/state --setenv XDG_CACHE_HOME /tmp/cache \
         --setenv DBUS_SESSION_BUS_ADDRESS unix:path=/run/no-session-bus \
         --setenv DBUS_SYSTEM_BUS_ADDRESS unix:path=/run/no-system-bus \
@@ -151,7 +152,11 @@ shell_matches_release() {
     else
         # Check the packaged version too. A legacy fork build can already
         # contain development commits that were released after it was built.
-        version=$("$build/build/lib/version" --terse | sed -n '2p') || return 1
+        if [[ -s $build/share/caelestia/components/caelestia-shell.ini ]]; then
+            version=$(sed -n 's/^Version=//p' "$build/share/caelestia/components/caelestia-shell.ini") || return 1
+        else
+            version=$("$build/build/lib/version" --terse | sed -n '2p') || return 1
+        fi
         [[ "$version" == "${tag#v}" ]] && git -C "$repo" merge-base --is-ancestor "$release" "$revision"
     fi
 }
@@ -436,13 +441,20 @@ prepare_shell() (
     fi
 )
 
-stop_shell() { /usr/bin/caelestia shell -k; }
+stop_shell() {
+    if [[ -f /usr/share/caelestia/components/caelestia-cli.ini ]]; then
+        /usr/bin/caelestia shell stop
+    else
+        /usr/bin/caelestia shell -k
+    fi
+}
 
 start_shell() (
     local target=$1
     export QML_IMPORT_PATH="$target/build/qml"
     export QML2_IMPORT_PATH="$target/build/qml"
     export CAELESTIA_LIB_DIR="$target/build/lib"
+    export XDG_DATA_DIRS="$target/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
     qs -c caelestia -n -d || exit $?
     timeout 3 qs -c caelestia ipc show >/dev/null
 )
