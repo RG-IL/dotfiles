@@ -5,6 +5,10 @@ src=$(dirname "$(realpath "$0")")
 command -v zen-browser >/dev/null && [[ -d $root/defaults/pref ]] || exit 0
 # Pacman must only execute root-owned code and use root-owned templates.
 dest=/usr/local/lib/caelestia-zen
+# Preserve the managed pair before replacing the reference copies.
+if [[ -f $dest/zen-youtube.cfg && -f $dest/zen-youtube.js ]]; then
+    sudo install -Dm644 -t "$dest/previous" "$dest"/zen-youtube.{cfg,js}
+fi
 sudo install -Dm644 -t "$dest" "$src"/zen-youtube.{cfg,js}
 sudo install -Dm755 "$src/restore" "$dest/restore"
 sudo install -Dm644 "$src/caelestia-zen.hook" /etc/pacman.d/hooks/caelestia-zen.hook

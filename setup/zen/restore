@@ -14,8 +14,14 @@ for file in "$prefs"/*.js; do
         exit 0
     fi
 done
+# Upgrade only a complete managed pair. Never mix old and custom files.
+reference=$src
+if cmp -s "$root/zen-youtube.cfg" "$src/previous/zen-youtube.cfg" &&
+    cmp -s "$prefs/zen-youtube.js" "$src/previous/zen-youtube.js"; then
+    reference=$src/previous
+fi
 for file in "$root/zen-youtube.cfg" "$prefs/zen-youtube.js"; do
-    if [[ -L $file || -e $file ]] && ! cmp -s "$file" "$src/${file##*/}"; then
+    if [[ -L $file ]] || { [[ -e $file ]] && ! cmp -s "$file" "$reference/${file##*/}"; }; then
         echo "Keeping existing $file"
         exit 0
     fi
