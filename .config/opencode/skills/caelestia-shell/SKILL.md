@@ -68,6 +68,10 @@ Caelestia's wallpaper-driven palette takes precedence over `favorite-theme` for 
 
 Validate the smallest affected surface. Use strict JSON checks for `shell.json` and `cli.json`, the menu parser for JSONC, and `bash -n` for Bash helpers. `qs -c caelestia ipc show` lists the active shell's IPC commands.
 
+## Keep launcher interactions inside the launcher
+
+Raphael prefers confirmations, blocker lists, choices and errors for launcher actions in the launcher itself. Reuse the existing menu rows, palette, spacing, installed application icons and keyboard navigation. Prefer compact inline prompts like Quick Chat and the picker hints. For power blockers, slide the query bar down and fade it away as the list changes. Clear the field immediately on selection. Back returns to the same menu with an empty query. Show the app, reason and a single Enter hint without accept/decline rows. Use the same ContentList states and animated transitions as the clipboard and emoji pickers instead of replacing the launcher. Backspace returns to the previous view and Escape closes. Prevent a held Enter from confirming a new prompt. Avoid separate Zenity dialogs or terminal windows for these interactions unless explicitly requested. Check related bar, tray and launcher entry points for shared behavior. Test the rendered prompt, keyboard and pointer paths with destructive operations mocked.
+
 ## Keep personal setup separate from shared launcher changes
 
 - Work on reusable launcher behavior in the daily checkout. Use `modules/launcher/services/MenuModel.js` for menu merging, search, conditions and Apps mapping, `ClipboardModel.js` for history ordering, selection and preview policy, and `PickerLayout.js` for picker rows. Keep asynchronous actions in the services. Preserve explicit consent for remote image requests and validate generated desktop entries with the bundled helpers.
