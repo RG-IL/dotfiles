@@ -289,13 +289,21 @@ Item {
                         }
                     }
 
-                    IconImage {
+                    Image {
                         id: appLogo
 
                         anchors.centerIn: parent
+                        anchors.alignWhenCentered: false
                         // Papirus draws the Steam disc in the middle 16 of 24 pixels.
                         readonly property bool isSteamTray: icon === "steam" && symbol !== ""
-                        implicitSize: Math.round(win.implicitHeight * (isSteamTray ? 0.75 * 24 / 16 : 0.82 / artwork.coverage))
+                        // Round both axes together in physical pixels at fractional display scales.
+                        readonly property real pixelRatio: Window.window?.devicePixelRatio ?? 1
+                        readonly property real targetSize: win.implicitHeight * (isSteamTray ? 0.75 * 24 / 16 : 0.82 / artwork.coverage)
+                        readonly property int pixelSize: Math.round(targetSize * pixelRatio)
+                        width: pixelSize / pixelRatio
+                        height: width
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize: Qt.size(width * 2, width * 2)
                         asynchronous: true
                         readonly property var entry: {
                             const tags = win.modelData.lastIpcObject.tags ?? [];
@@ -346,6 +354,8 @@ Item {
                         }
 
                         layer.enabled: status === Image.Ready
+                        layer.textureSize: Qt.size(pixelSize * 2, pixelSize * 2)
+                        layer.smooth: true
                         layer.effect: symbol ? tint : monochrome
 
                         Component {
