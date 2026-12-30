@@ -9,7 +9,7 @@ import Caelestia.Components
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
-import Quickshell.Widgets
+import QtQuick.Controls.impl as ControlsImpl
 import Qt5Compat.GraphicalEffects as Effects
 import qs.services
 import qs.utils
@@ -289,7 +289,7 @@ Item {
                         }
                     }
 
-                    Image {
+                    ControlsImpl.IconImage {
                         id: appLogo
 
                         anchors.centerIn: parent
@@ -353,26 +353,19 @@ Item {
                             return Quickshell.iconPath(icon, true) || Quickshell.iconPath(win.appClass.toLowerCase(), true);
                         }
 
-                        layer.enabled: status === Image.Ready
-                        layer.textureSize: Qt.size(pixelSize * 2, pixelSize * 2)
-                        layer.smooth: true
-                        layer.effect: symbol ? tint : monochrome
+                        // Keep effects off the image layer when LazyListView detaches the icon.
+                        visible: !!symbol
+                        color: symbol ? win.iconColour : "transparent"
+                    }
 
-                        Component {
-                            id: tint
+                    Loader {
+                        anchors.fill: appLogo
+                        active: !appLogo.symbol && appLogo.status === Image.Ready
 
-                            Effects.ColorOverlay {
-                                color: win.iconColour
-                            }
-                        }
-
-                        Component {
-                            id: monochrome
-
-                            Effects.Colorize {
-                                saturation: 0
-                                lightness: win.iconColour.hslLightness > 0.5 ? 0.42 : -0.42
-                            }
+                        sourceComponent: Effects.Colorize {
+                            source: appLogo
+                            saturation: 0
+                            lightness: win.iconColour.hslLightness > 0.5 ? 0.42 : -0.42
                         }
                     }
 
