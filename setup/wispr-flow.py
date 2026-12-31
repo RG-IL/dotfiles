@@ -10,6 +10,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from urllib.request import Request, urlopen
 
@@ -201,12 +202,32 @@ def rollback():
     print("Restored the previous Wispr Flow AppImage. Automatic updates skip the rolled-back release.")
 
 
+def patch_pickers(work, appdir):
+    archive = appdir / "usr/lib/wispr-flow/resources/app.asar"
+    tree = work / "contents"
+    asar = ("npx", "--yes", "@electron/asar@4.3.4")
+    run(*asar, "extract", archive, tree)
+    run(sys.executable, Path(__file__).with_name("wispr-picker.py"), tree)
+    # Keep the release's native libraries in app.asar.unpacked intact.
+    rebuilt = work / "app.asar"
+    run(*asar, "pack", tree, rebuilt, "--unpack", "*.node")
+    rebuilt.replace(archive)
+
+
+def picker_identity(digest):
+    for suffix in ("py", "js"):
+        patch = Path(__file__).with_name(f"wispr-picker.{suffix}")
+        digest += f" picker-{suffix}:" + hashlib.sha256(patch.read_bytes()).hexdigest()
+    return digest
+
+
 def update():
-    tag, asset = release_asset("wispr-flow-linux/wispr-flow-linux",
+    tag, asset = release_asset("srivasv/wispr-flow-linux",
                                lambda name: name.endswith(f"-{ARCH}.AppImage"))
     with tempfile.TemporaryDirectory(dir=DATA, prefix=".update-") as temp:
         work = Path(temp)
-        desired = build_id(asset["digest"])
+        identity = picker_identity(asset["digest"])
+        desired = build_id(identity)
         if current_build(work) == desired:
             return
         if IMAGE.is_file() and REJECTED.is_file() and REJECTED.read_text().strip() in (desired, asset["digest"]):
@@ -220,6 +241,7 @@ def update():
         appdir = work / "squashfs-root"
         for directory, _, _ in os.walk(appdir):
             Path(directory).chmod(0o755)
+        patch_pickers(work, appdir)
         install_glow_payload(work, appdir / BRIDGE)
 
         launcher = appdir / "AppRun"
@@ -242,7 +264,7 @@ def update():
             "APPIMAGE_EXTRACT_AND_RUN": "1"})
         run(replacement, "--appimage-offset")
         checked = extract_glow(replacement, work / "verify")
-        if build_id(asset["digest"], checked) != desired or not os.access(checked / "superwhisper-indicator", os.X_OK):
+        if build_id(identity, checked) != desired or not os.access(checked / "superwhisper-indicator", os.X_OK):
             raise RuntimeError("Rebuilt AppImage does not match the requested Glow build")
         stamp = work / "digest"
         stamp.write_text(desired + "\n")

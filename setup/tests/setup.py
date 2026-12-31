@@ -124,9 +124,14 @@ class SetupTests(unittest.TestCase):
         image.parent.mkdir()
         image.write_bytes(b"previous image")
         vendor = "sha256:" + "1"*64
-        old = w["build_id"](vendor,source)
+        identity = w["picker_identity"](vendor)
+        old = w["build_id"](identity,source)
         stamp.write_text(old)
-        w["release_asset"] = lambda *args: ("v1", {"digest": vendor})
+        def release(repo, matches):
+            self.assertEqual(repo, "srivasv/wispr-flow-linux")
+            self.assertTrue(matches(f"wispr-flow-1.6.1959-1.0.38-{w['ARCH']}.AppImage"))
+            return "v1", {"digest": vendor}
+        w["release_asset"] = release
         w["download"] = lambda *args: self.fail("unchanged build downloaded")
         w["update"]()
         previous = self.home/"old"
@@ -138,9 +143,9 @@ class SetupTests(unittest.TestCase):
         bridge.write_text(bridge.read_text()+"\n# edited\n")
         target = self.home/"new"
         w["install_glow_payload"](self.home,target)
-        new = w["build_id"](vendor,target)
+        new = w["build_id"](identity,target)
         self.assertNotEqual(new,old)
-        self.assertEqual(new,w["build_id"](vendor,source))
+        self.assertEqual(new,w["build_id"](identity,source))
         w["save_previous"](self.home)
         candidate = self.home/"image"
         candidate.write_bytes(b"new image")

@@ -11,7 +11,7 @@ import sys
 import time
 
 STATE = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d+\s+› updateDictationStatus: (\w+)")
-PILL_TITLE = "Flow Status Indicator"
+PILL_TITLES = {"Flow Status Indicator", "Status"}
 
 
 def close_pill(electron_pid):
@@ -20,7 +20,7 @@ def close_pill(electron_pid):
             ["hyprctl", "-j", "clients"], timeout=0.5,
         ))
         for client in clients:
-            if client["pid"] != electron_pid or client["initialTitle"] != PILL_TITLE:
+            if client["pid"] != electron_pid or client["initialTitle"] not in PILL_TITLES:
                 continue
             address = client["address"]
             if re.fullmatch(r"0x[0-9a-fA-F]+", address):
