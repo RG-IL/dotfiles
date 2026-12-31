@@ -114,6 +114,25 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.home/".config/systemd/user/default.target.wants/tailscale-systray.service").is_symlink())
         self.assertFalse((self.home/".config/systemd/user/timers.target.wants/wispr-flow-update.timer").is_symlink())
 
+    def test_status_visibility_with_glow(self):
+        suppress = runpy.run_path(ROOT/"setup/wispr-picker.py")["suppress_native_pill"]
+        report = "state.surface = report.rects.some(intersects) || report.shapeRects.some(intersects);"
+        for invalid in ("", report + report):
+            with self.assertRaises(SystemExit):
+                suppress(invalid)
+        script = """
+            const state = {}, intersects = Boolean;
+            for (const active of ["0", "1"]) {
+                process.env.WISPR_GLOW_ACTIVE = active;
+                for (const visible of [false, true]) {
+                    const report = {rects: [], shapeRects: [visible]};
+                    %s
+                    if (state.surface !== (active === "0" && visible)) process.exit(1);
+                }
+            }
+        """ % suppress(report)
+        subprocess.run(["node", "-e", script], check=True)
+
     def test_glow_only_change_and_rollback(self):
         with patch.dict(os.environ, {"XDG_DATA_HOME":str(self.home)}):
             w = runpy.run_path(ROOT/"setup/wispr-flow.py")["update"].__globals__

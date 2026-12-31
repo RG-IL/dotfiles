@@ -5,7 +5,18 @@ import subprocess
 import sys
 
 
+def suppress_native_pill(source):
+    # Keep the Status renderer alive for IPC, but never map its native window
+    # when the bundled glow is providing the recording indicator.
+    report = "state.surface = report.rects.some(intersects) || report.shapeRects.some(intersects);"
+    if source.count(report) != 1:
+        sys.exit("Unexpected status visibility handler")
+    return source.replace(report, 'state.surface = process.env.WISPR_GLOW_ACTIVE !== "1" && '
+                          '(report.rects.some(intersects) || report.shapeRects.some(intersects));')
+
+
 def main_bundle(source):
+    source = suppress_native_pill(source)
     # Replace only the port's existing getBounds wrappers, keeping its Wayland gate.
     prefix = "/*WISPR_LINUX_PICKER_ANCHOR*/"
     for method, transform, expected in (

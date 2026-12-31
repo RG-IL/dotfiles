@@ -11,26 +11,6 @@ import sys
 import time
 
 STATE = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d+\s+› updateDictationStatus: (\w+)")
-PILL_TITLES = {"Flow Status Indicator", "Status"}
-
-
-def close_pill(electron_pid):
-    try:
-        clients = json.loads(subprocess.check_output(
-            ["hyprctl", "-j", "clients"], timeout=0.5,
-        ))
-        for client in clients:
-            if client["pid"] != electron_pid or client["initialTitle"] not in PILL_TITLES:
-                continue
-            address = client["address"]
-            if re.fullmatch(r"0x[0-9a-fA-F]+", address):
-                subprocess.run(
-                    ["hyprctl", "dispatch",
-                     "hl.dsp.window.close({ window = " + json.dumps("address:" + address) + " })"],
-                    capture_output=True, timeout=0.5,
-                )
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        pass
 
 
 def emit(renderer, phase, level=0.0, bass=0.0, waveform=None):
@@ -71,8 +51,6 @@ def run_indicator(electron, log):
     phase = "idle"
     waveform = [2] * 6
     buffer = b""
-    next_scan = 0.0
-    state = "idle"
     try:
         emit(renderer, phase)
         while electron.poll() is None and renderer.poll() is None:
@@ -98,10 +76,6 @@ def run_indicator(electron, log):
                     stop(meter)
                     meter = None
                 emit(renderer, phase)
-
-            if state in {"idle", "dismissed"} and time.monotonic() >= next_scan:
-                close_pill(electron.pid)
-                next_scan = time.monotonic() + 0.5
 
             if meter:
                 buffer += meter.stdout.read1(4096) or b""
@@ -129,7 +103,10 @@ def main():
     logfile, *electron_args = sys.argv[1:]
     with open(logfile, encoding="utf-8", errors="replace") as log:
         log.seek(0, os.SEEK_END)
-        electron = subprocess.Popen(electron_args)
+        enabled = all(shutil.which(tool) for tool in ("dbus-run-session", "parec", "pactl"))
+        electron = subprocess.Popen(electron_args, env={
+            **os.environ, "WISPR_GLOW_ACTIVE": "1" if enabled else "0",
+        })
 
         def forward(signum, _frame):
             if electron.poll() is None:
@@ -137,7 +114,7 @@ def main():
 
         signal.signal(signal.SIGTERM, forward)
         signal.signal(signal.SIGINT, forward)
-        if all(shutil.which(tool) for tool in ("dbus-run-session", "hyprctl", "parec", "pactl")):
+        if enabled:
             try:
                 run_indicator(electron, log)
             except (OSError, subprocess.SubprocessError) as error:
