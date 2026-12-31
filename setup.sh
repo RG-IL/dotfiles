@@ -109,6 +109,21 @@ sudo systemctl enable --now bluetooth
 sudo systemctl enable --now NetworkManager
 sudo usermod --shell "$(command -v zsh)" "$(id -un)"
 sudo usermod -aG input "$(id -un)"
+
+# Allow only the active local user running setup to override sleep blockers.
+desktop_user=$(id -un)
+polkit_user=$(jq -n --arg user "$desktop_user" '$user')
+cat >"$work/force-suspend.rules" <<EOF
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.login1.suspend-ignore-inhibit" &&
+        subject.user === $polkit_user && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+sudo install -o root -g root -m 0644 "$work/force-suspend.rules" \
+    "/etc/polkit-1/rules.d/49-$desktop_user-force-suspend.rules"
+
 sudo mkdir -p /etc/keyd
 sudo tee /etc/keyd/default.conf <<'EOF'
 [ids]
