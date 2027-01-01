@@ -1,7 +1,7 @@
 # The shell itself is deployed per user by caelestia-shell-update.
 pkgname=caelestia-shell-daily
 pkgver=1
-pkgrel=2
+pkgrel=3
 pkgdesc="Runtime dependencies and version lookup for the locally deployed Caelestia fork"
 arch=('any')
 # This package contains only a shell script. Avoid a phantom debug archive in --packagelist.
@@ -11,7 +11,7 @@ provides=('caelestia-shell')
 conflicts=('caelestia-shell' 'caelestia-shell-git')
 # Keep aligned with the upstream shell runtime dependencies.
 depends=(
-    caelestia-cli caelestia-lib quickshell-git glibc gcc-libs
+    caelestia-cli caelestia-lib quickshell-git glibc libgcc libstdc++
     ddcutil brightnessctl libcava networkmanager lm_sensors aubio libpipewire
     libqalculate power-profiles-daemon ttf-material-symbols-variable
     ttf-rubik-vf ttf-cascadia-code-nerd qt6-base qt6-declarative
