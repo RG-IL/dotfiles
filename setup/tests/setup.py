@@ -161,7 +161,11 @@ class SetupTests(unittest.TestCase):
             with patch("subprocess.Popen", return_value=renderer), patch.dict(
                     run.__globals__, renderer_ready=lambda pid: ready):
                 run(electron, [])
+            frames = [json.loads(call.args[0]) for call in renderer.stdin.write.call_args_list]
+            self.assertEqual(frames[0]["phase"], "recording")
+            self.assertEqual(frames[0]["waveform"], [0] * 6)
             if ready:
+                self.assertFalse(frames[-1]["visible"])
                 electron.stdin.write.assert_called_once_with(b"1")
             else:
                 electron.stdin.write.assert_not_called()

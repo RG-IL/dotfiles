@@ -60,10 +60,13 @@ def run_indicator(electron, log):
     waveform = [2] * 6
     buffer = b""
     try:
-        emit(renderer, phase)
+        # The renderer creates its Wayland layer lazily. Prime only its visual
+        # input with a silent frame. Never start the meter or change dictation.
+        emit(renderer, "recording", waveform=[0] * 6)
         deadline = time.monotonic() + 5
         while electron.poll() is None and renderer.poll() is None:
             if renderer_ready(renderer.pid):
+                emit(renderer, "idle")
                 # A private pipe keeps the native pill enabled until this byte.
                 # EOF restores it even if this bridge itself crashes.
                 electron.stdin.write(b"1")
@@ -71,7 +74,7 @@ def run_indicator(electron, log):
                 break
             if time.monotonic() >= deadline:
                 raise TimeoutError("Glow did not map its Wayland layer")
-            time.sleep(0.1)
+            time.sleep(0.03)
         while electron.poll() is None and renderer.poll() is None:
             for line in log:
                 match = STATE.match(line)
