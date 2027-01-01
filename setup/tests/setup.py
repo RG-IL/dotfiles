@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -116,22 +116,56 @@ class SetupTests(unittest.TestCase):
 
     def test_status_visibility_with_glow(self):
         suppress = runpy.run_path(ROOT/"setup/wispr-picker.py")["suppress_native_pill"]
-        report = "state.surface = report.rects.some(intersects) || report.shapeRects.some(intersects);"
-        for invalid in ("", report + report):
+        fixture = """
+            const state = {wanted: false, surface: true};
+            function reconcile() {
+                const visible = state.wanted && state.surface;
+                if (visible) original.showInactive();
+                else original.hide();
+            }
+            state.reconcile = reconcile;
+            win.show = () => {
+                state.wanted = true;
+                if (state.surface) return original.show();
+                reconcile();
+            };
+            win.showInactive = () => {
+                state.wanted = true;
+                if (state.surface) return original.showInactive();
+                reconcile();
+            };
+        """
+        for invalid in ("", fixture + fixture):
             with self.assertRaises(SystemExit):
                 suppress(invalid)
-        script = """
-            const state = {}, intersects = Boolean;
-            for (const active of ["0", "1"]) {
-                process.env.WISPR_GLOW_ACTIVE = active;
-                for (const visible of [false, true]) {
-                    const report = {rects: [], shapeRects: [visible]};
-                    %s
-                    if (state.surface !== (active === "0" && visible)) process.exit(1);
-                }
-            }
-        """ % suppress(report)
-        subprocess.run(["node", "-e", script], check=True)
+        subprocess.run(["node", ROOT/"setup/tests/wispr-picker.cjs"],
+                       input=suppress(fixture), text=True, check=True)
+
+    def test_glow_requires_own_layer(self):
+        ready = runpy.run_path(ROOT/".config/wispr-flow/edge-glow/bridge.py")["renderer_ready"]
+        layer = {"namespace": "superwhisper-edge-glow", "pid": 42}
+        layers = {"HDMI": {"levels": {"3": [layer]}}}
+        with patch("subprocess.check_output", return_value=json.dumps(layers)):
+            with patch.object(Path, "read_text", return_value="41 43"):
+                self.assertFalse(ready(123))
+            with patch.object(Path, "read_text", return_value="41 42"):
+                self.assertTrue(ready(123))
+
+    def test_glow_pipe_closes_on_startup_failure_and_renderer_exit(self):
+        run = runpy.run_path(ROOT/".config/wispr-flow/edge-glow/bridge.py")["run_indicator"]
+        for ready in (False, True):
+            electron = Mock()
+            electron.poll.return_value = None
+            renderer = Mock()
+            renderer.poll.side_effect = [None, 1, 1]
+            with patch("subprocess.Popen", return_value=renderer), patch.dict(
+                    run.__globals__, renderer_ready=lambda pid: ready):
+                run(electron, [])
+            if ready:
+                electron.stdin.write.assert_called_once_with(b"1")
+            else:
+                electron.stdin.write.assert_not_called()
+            electron.stdin.close.assert_called_once()
 
     def test_glow_only_change_and_rollback(self):
         with patch.dict(os.environ, {"XDG_DATA_HOME":str(self.home)}):

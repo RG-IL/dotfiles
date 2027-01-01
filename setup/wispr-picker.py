@@ -6,13 +6,14 @@ import sys
 
 
 def suppress_native_pill(source):
-    # Keep the Status renderer alive for IPC, but never map its native window
-    # when the bundled glow is providing the recording indicator.
-    report = "state.surface = report.rects.some(intersects) || report.shapeRects.some(intersects);"
-    if source.count(report) != 1:
+    # Preserve the renderer's last surface report so recovery needs no new IPC.
+    attach = "state.reconcile = reconcile;"
+    visible = "const visible = state.wanted && state.surface;"
+    if source.count(attach) != 1 or source.count(visible) != 1 or source.count("if (state.surface) return original.") != 2:
         sys.exit("Unexpected status visibility handler")
-    return source.replace(report, 'state.surface = process.env.WISPR_GLOW_ACTIVE !== "1" && '
-                          '(report.rects.some(intersects) || report.shapeRects.some(intersects));')
+    return (source.replace(attach, attach + " wisprGlow.watch(win, reconcile);")
+            .replace(visible, "const visible = state.wanted && state.surface && !wisprGlow.active;")
+            .replace("if (state.surface) return original.", "if (state.surface && !wisprGlow.active) return original."))
 
 
 def main_bundle(source):

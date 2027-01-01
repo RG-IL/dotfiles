@@ -36,6 +36,14 @@ def stop(process):
         process.stdout.close()
 
 
+def renderer_ready(pid):
+    # dbus-run-session also starts a bus daemon. Require our own Wayland layer.
+    layers = json.loads(subprocess.check_output(["hyprctl", "-j", "layers"], timeout=1))
+    children = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+    return any(layer.get("namespace") == "superwhisper-edge-glow" and str(layer.get("pid")) in children
+               for monitor in layers.values() for group in monitor["levels"].values() for layer in group)
+
+
 def run_indicator(electron, log):
     directory = Path(__file__).resolve().parent
     env = dict(os.environ, GTK_A11Y="none")
@@ -53,6 +61,17 @@ def run_indicator(electron, log):
     buffer = b""
     try:
         emit(renderer, phase)
+        deadline = time.monotonic() + 5
+        while electron.poll() is None and renderer.poll() is None:
+            if renderer_ready(renderer.pid):
+                # A private pipe keeps the native pill enabled until this byte.
+                # EOF restores it even if this bridge itself crashes.
+                electron.stdin.write(b"1")
+                electron.stdin.flush()
+                break
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Glow did not map its Wayland layer")
+            time.sleep(0.1)
         while electron.poll() is None and renderer.poll() is None:
             for line in log:
                 match = STATE.match(line)
@@ -90,6 +109,8 @@ def run_indicator(electron, log):
                     emit(renderer, phase, level, bass, waveform)
             time.sleep(0.02)
     finally:
+        with suppress(BrokenPipeError):
+            electron.stdin.close()
         stop(meter)
         with suppress(BrokenPipeError):
             renderer.stdin.close()
@@ -103,9 +124,9 @@ def main():
     logfile, *electron_args = sys.argv[1:]
     with open(logfile, encoding="utf-8", errors="replace") as log:
         log.seek(0, os.SEEK_END)
-        enabled = all(shutil.which(tool) for tool in ("dbus-run-session", "parec", "pactl"))
-        electron = subprocess.Popen(electron_args, env={
-            **os.environ, "WISPR_GLOW_ACTIVE": "1" if enabled else "0",
+        enabled = all(shutil.which(tool) for tool in ("dbus-run-session", "parec", "pactl", "hyprctl"))
+        electron = subprocess.Popen(electron_args, stdin=subprocess.PIPE if enabled else None, env={
+            **os.environ, "WISPR_GLOW_PIPE": "1" if enabled else "0",
         })
 
         def forward(signum, _frame):
@@ -117,7 +138,9 @@ def main():
         if enabled:
             try:
                 run_indicator(electron, log)
-            except (OSError, subprocess.SubprocessError) as error:
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
+                with suppress(BrokenPipeError):
+                    electron.stdin.close()
                 print(f"Wispr Flow edge glow: {error}", file=sys.stderr)
         return electron.wait()
 
