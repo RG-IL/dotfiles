@@ -9,8 +9,6 @@ import Caelestia.Components
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
-import QtQuick.Controls.impl as ControlsImpl
-import Qt5Compat.GraphicalEffects as Effects
 import qs.services
 import qs.utils
 
@@ -226,148 +224,14 @@ Item {
                     }
                 }
 
-                delegate: MaterialIcon {
+                delegate: WindowLogo {
                     id: win
 
                     required property var modelData
                     required property int index // Needed, LazyListView will fail to set it if it doesn't exist
 
-                    readonly property string appClass: modelData.lastIpcObject.class ?? ""
-                    readonly property bool isCodex: appClass === "com.t3tools.T3Code"
-                    readonly property color iconColour: root.onOtherMonitor ? root.offMonitorColour : Colours.palette.onSurfaceVariant
-
-                    grade: 0
-                    horizontalAlignment: Text.AlignHCenter
-                    text: Icons.getAppCategoryIcon(appClass, "terminal")
-                    color: appLogo.status === Image.Ready ? "transparent" : iconColour
-
-                    // Measure opaque artwork once per source so tray padding does not shrink logos.
-                    Canvas {
-                        id: artwork
-
-                        visible: false
-                        width: 48
-                        height: 48
-                        property real coverage: 0.875
-                        readonly property string url: available && !appLogo.isSteamTray ? appLogo.source.toString() : ""
-                        property string previousUrl
-
-                        onUrlChanged: {
-                            if (previousUrl)
-                                unloadImage(previousUrl);
-                            previousUrl = url;
-                            coverage = 0.875;
-                            if (url)
-                                loadImage(url, Qt.size(width, height));
-                        }
-
-                        onImageLoaded: {
-                            if (!url || !isImageLoaded(url) || !Window.window)
-                                return;
-
-                            // Theme pixmaps carry the integer screen scale. The canvas uses
-                            // the window's fractional scale, and file SVGs have no extra scale.
-                            const pixmapScale = url.startsWith("image://icon/") ? Screen.devicePixelRatio : 1;
-                            const size = width * pixmapScale / Window.window.devicePixelRatio;
-                            const ctx = getContext("2d");
-                            ctx.clearRect(0, 0, width, height);
-                            ctx.drawImage(url, 0, 0, size, size);
-                            const pixels = ctx.getImageData(0, 0, width, height).data;
-                            let left = width, right = -1, top = height, bottom = -1;
-                            for (let y = 0; y < height; ++y) {
-                                for (let x = 0; x < width; ++x) {
-                                    if (pixels[(y * width + x) * 4 + 3] < 96)
-                                        continue;
-                                    left = Math.min(left, x);
-                                    right = Math.max(right, x);
-                                    top = Math.min(top, y);
-                                    bottom = Math.max(bottom, y);
-                                }
-                            }
-                            if (right >= left)
-                                coverage = Math.max(0.55, (Math.max(right - left, bottom - top) + 1) / width);
-                        }
-                    }
-
-                    ControlsImpl.IconImage {
-                        id: appLogo
-
-                        anchors.centerIn: parent
-                        anchors.alignWhenCentered: false
-                        // Papirus draws the Steam disc in the middle 16 of 24 pixels.
-                        readonly property bool isSteamTray: icon === "steam" && symbol !== ""
-                        // Round both axes together in physical pixels at fractional display scales.
-                        readonly property real pixelRatio: Window.window?.devicePixelRatio ?? 1
-                        readonly property real targetSize: win.implicitHeight * (isSteamTray ? 0.75 * 24 / 16 : 0.82 / artwork.coverage)
-                        readonly property int pixelSize: Math.round(targetSize * pixelRatio)
-                        width: pixelSize / pixelRatio
-                        height: width
-                        fillMode: Image.PreserveAspectFit
-                        sourceSize: Qt.size(width * 2, width * 2)
-                        asynchronous: true
-                        readonly property var entry: {
-                            const tags = win.modelData.lastIpcObject.tags ?? [];
-                            const site = tags.find(tag => tag.startsWith("caelweb-"))?.slice(8);
-                            if (site) {
-                                const webApp = DesktopEntries.applications.values.find(app =>
-                                    app.command[1] === "webapp" && app.command[2]?.split("/")[2]?.split(":")[0].toLowerCase() === site);
-                                if (webApp)
-                                    return webApp;
-                            }
-                            return DesktopEntries.heuristicLookup(win.appClass);
-                        }
-                        readonly property string icon: {
-                            const steamGame = /^steam_app_(\d+)$/.exec(win.appClass);
-                            if (steamGame)
-                                return "steam_icon_" + steamGame[1];
-                            return entry?.icon || win.appClass;
-                        }
-                        readonly property string symbol: {
-                            if (icon === "steam_icon_250900" || win.appClass === "Binding of Isaac: Rebirth")
-                                return "file://" + Paths.config + "/isaac-mark.svg";
-                            if (icon === "com.mitchellh.ghostty" || win.appClass === "com.mitchellh.ghostty")
-                                return "file://" + Paths.config + "/ghostty-mark.svg";
-                            const id = win.isCodex ? "codex" : entry?.id.toLowerCase();
-                            if (["codex", "zen", "helium", "youtube", "drive", "github", "gmail"].includes(id))
-                                return "file://" + Paths.config + "/" + id + "-mark.svg";
-
-                            const aliases = {
-                                "steam": "steam_tray_mono",
-                                "kdeconnect": "kdeconnect-tray-symbolic",
-                                "whatsapp": "whatsapp-tray",
-                                "spotify-client": "spotify-indicator",
-                                "org.xfce.thunar": "system-file-manager-symbolic",
-                                "proton-vpn-logo": "protonvpn-tray",
-                                "vlc": "vlc-panel"
-                            };
-                            if (!icon || icon.startsWith("/"))
-                                return "";
-                            return Quickshell.iconPath(aliases[icon] ?? icon + "-symbolic", true);
-                        }
-
-                        source: {
-                            if (symbol)
-                                return symbol;
-                            if (icon.startsWith("/"))
-                                return "file://" + icon;
-                            return Quickshell.iconPath(icon, true) || Quickshell.iconPath(win.appClass.toLowerCase(), true);
-                        }
-
-                        // Keep effects off the image layer when LazyListView detaches the icon.
-                        visible: !!symbol
-                        color: symbol ? win.iconColour : "transparent"
-                    }
-
-                    Loader {
-                        anchors.fill: appLogo
-                        active: !appLogo.symbol && appLogo.status === Image.Ready
-
-                        sourceComponent: Effects.Colorize {
-                            source: appLogo
-                            saturation: 0
-                            lightness: win.iconColour.hslLightness > 0.5 ? 0.42 : -0.42
-                        }
-                    }
+                    client: modelData.lastIpcObject
+                    iconColour: root.onOtherMonitor ? root.offMonitorColour : Colours.palette.onSurfaceVariant
 
                     opacity: LazyListView.adding || LazyListView.removing ? 0 : 1
 

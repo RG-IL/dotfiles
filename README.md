@@ -44,6 +44,12 @@ The system menu opens by default in this setup. Type `>` to switch to launcher a
 
 **Update → Caelestia** checks for a new official stable release before syncing upstream into `daily`. It also checks for newer published `daily` commits on ordinary updates. The [shell setup guide](.config/quickshell/README.md) explains customization, conflict checks, activation, and rollback. The launcher is distributed under [the fork's GPLv3 license](https://github.com/RG-IL/shell/blob/daily/LICENSE).
 
+## Caelestia bar icons
+
+The workspace list, active window title and hover preview share [WindowLogo.qml](.config/caelestia/shell-overrides/components/WindowLogo.qml). New web apps use their installed shortcut icon automatically. Zen generates a separate window ID per profile, so the bar matches the site using the Hyprland tag or Zen's launch URL. If no matching launcher exists, the bar uses the window's desktop entry.
+
+The [bar overrides](.config/caelestia/shell-overrides/modules/bar) adapt [Caelestia Shell](https://github.com/caelestia-dots/shell/tree/v2.7.0/modules/bar) under the [GNU General Public License, version 3](.config/caelestia/shell-overrides/LICENSE). Raphael Grumbach updated the workspace and both active window views on 2027-01-01 to share app logos.
+
 ## Caelestia Codex dashboard
 
 The dashboard shows remaining Codex usage and reset times. It reads usage at runtime through the local Codex CLI for the current signed-in account.
