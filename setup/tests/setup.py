@@ -115,7 +115,13 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.home/".config/systemd/user/timers.target.wants/wispr-flow-update.timer").is_symlink())
 
     def test_status_visibility_with_glow(self):
-        suppress = runpy.run_path(ROOT/"setup/wispr-picker.py")["suppress_native_pill"]
+        patch = runpy.run_path(ROOT/"setup/wispr-picker.py")
+        lookup = "i.screen.getDisplayNearestPoint((0,j.E$)())"
+        bundle = f'{lookup};{lookup};title:"Flow Context Menu";{lookup};Z.RA.contextMenuScreenId'
+        patched = patch["picker_displays"](bundle)
+        self.assertEqual(patched.count("wisprPickerGeometry.cursorPoint((0,j.E$)())"), 2)
+        self.assertTrue(patched.startswith(lookup + ";"))
+        suppress = patch["suppress_native_pill"]
         fixture = """
             const state = {wanted: false, surface: true};
             function reconcile() {
@@ -151,25 +157,31 @@ class SetupTests(unittest.TestCase):
             with patch.object(Path, "read_text", return_value="41 42"):
                 self.assertTrue(ready(123))
 
-    def test_glow_pipe_closes_on_startup_failure_and_renderer_exit(self):
+    def test_glow_handoff_requires_real_listening_and_a_mapped_layer(self):
         run = runpy.run_path(ROOT/".config/wispr-flow/edge-glow/bridge.py")["run_indicator"]
-        for ready in (False, True):
-            electron = Mock()
-            electron.poll.return_value = None
-            renderer = Mock()
-            renderer.poll.side_effect = [None, 1, 1]
-            with patch("subprocess.Popen", return_value=renderer), patch.dict(
-                    run.__globals__, renderer_ready=lambda pid: ready):
-                run(electron, [])
-            frames = [json.loads(call.args[0]) for call in renderer.stdin.write.call_args_list]
-            self.assertEqual(frames[0]["phase"], "recording")
-            self.assertEqual(frames[0]["waveform"], [0] * 6)
-            if ready:
-                self.assertFalse(frames[-1]["visible"])
-                electron.stdin.write.assert_called_once_with(b"1")
-            else:
-                electron.stdin.write.assert_not_called()
-            electron.stdin.close.assert_called_once()
+        for states, ready in [([], True), (["processing", "idle"], True),
+                              (["listening"], False), (["listening"], True),
+                              (["listening", "idle"], True)]:
+            with self.subTest(states=states, ready=ready):
+                electron, renderer, meter = Mock(), Mock(), Mock()
+                electron.poll.return_value = None
+                renderer.poll.side_effect = [None, 1]
+                meter.stdout.read1.return_value = b""
+                log = [f"12:34:56.123 › updateDictationStatus: {state}" for state in states]
+                with patch("subprocess.Popen", side_effect=[renderer, meter]) as start, patch("os.set_blocking"), patch.dict(
+                        run.__globals__, renderer_ready=lambda pid: ready):
+                    run(electron, log)
+                frames = [json.loads(call.args[0]) for call in renderer.stdin.write.call_args_list]
+                if "listening" not in states:
+                    self.assertFalse(frames)
+                    self.assertEqual(start.call_count, 1)
+                else:
+                    self.assertEqual([frame["visible"] for frame in frames], [s == "listening" for s in states])
+                if states == ["listening"] and ready:
+                    electron.stdin.write.assert_called_once_with(b"1")
+                else:
+                    electron.stdin.write.assert_not_called()
+                electron.stdin.close.assert_called_once()
 
     def test_glow_only_change_and_rollback(self):
         with patch.dict(os.environ, {"XDG_DATA_HOME":str(self.home)}):

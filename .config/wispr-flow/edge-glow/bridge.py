@@ -59,22 +59,10 @@ def run_indicator(electron, log):
     phase = "idle"
     waveform = [2] * 6
     buffer = b""
+    active = False
+    deadline = None
+    next_probe = 0
     try:
-        # The renderer creates its Wayland layer lazily. Prime only its visual
-        # input with a silent frame. Never start the meter or change dictation.
-        emit(renderer, "recording", waveform=[0] * 6)
-        deadline = time.monotonic() + 5
-        while electron.poll() is None and renderer.poll() is None:
-            if renderer_ready(renderer.pid):
-                emit(renderer, "idle")
-                # A private pipe keeps the native pill enabled until this byte.
-                # EOF restores it even if this bridge itself crashes.
-                electron.stdin.write(b"1")
-                electron.stdin.flush()
-                break
-            if time.monotonic() >= deadline:
-                raise TimeoutError("Glow did not map its Wayland layer")
-            time.sleep(0.03)
         while electron.poll() is None and renderer.poll() is None:
             for line in log:
                 match = STATE.match(line)
@@ -83,6 +71,8 @@ def run_indicator(electron, log):
                 state = match[1]
                 new_phase = ("recording" if state == "listening" else
                              "processing" if state in {"stopping", "processing"} else "idle")
+                if phase == "idle" and new_phase == "processing":
+                    continue
                 if new_phase == phase:
                     continue
                 phase = new_phase
@@ -98,6 +88,22 @@ def run_indicator(electron, log):
                     stop(meter)
                     meter = None
                 emit(renderer, phase)
+                if phase == "recording" and not active:
+                    deadline = time.monotonic() + 5
+                elif phase != "recording":
+                    deadline = None
+
+            # Map lazily on real speech. Keep consuming state changes while
+            # waiting so a short or cancelled recording never gets stuck.
+            if deadline is not None and time.monotonic() >= next_probe:
+                if renderer_ready(renderer.pid):
+                    electron.stdin.write(b"1")
+                    electron.stdin.flush()
+                    active = True
+                    deadline = None
+                elif time.monotonic() >= deadline:
+                    raise TimeoutError("Glow did not map its Wayland layer")
+                next_probe = time.monotonic() + 0.1
 
             if meter:
                 buffer += meter.stdout.read1(4096) or b""

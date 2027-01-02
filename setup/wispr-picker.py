@@ -16,7 +16,21 @@ def suppress_native_pill(source):
             .replace("if (state.surface) return original.", "if (state.surface && !wisprGlow.active) return original."))
 
 
+def picker_displays(source):
+    # The port chooses a display both when creating and reusing the menu.
+    title = source.index('title:"Flow Context Menu"')
+    start = source.rindex(".getDisplayNearestPoint(", 0, title)
+    end = source.index(".contextMenuScreenId", title)
+    region, count = re.subn(
+        r"(\.getDisplayNearestPoint\()(\(0,[\w$]+\.[\w$]+\)\(\))\)",
+        r"\1wisprPickerGeometry.cursorPoint(\2))", source[start:end])
+    if count != 2:
+        sys.exit(f"Unexpected picker display lookup count {count}")
+    return source[:start] + region + source[end:]
+
+
 def main_bundle(source):
+    source = picker_displays(source)
     source = suppress_native_pill(source)
     # Replace only the port's existing getBounds wrappers, keeping its Wayland gate.
     prefix = "/*WISPR_LINUX_PICKER_ANCHOR*/"
